@@ -1,0 +1,70 @@
+|--- thermal_flux_kw_m2 <= 1.09
+|   |--- dist_front_cm <= 38.68
+|   |   |--- dist_right_cm <= 119.17
+|   |   |   |--- dist_left_cm <= 57.51
+|   |   |   |   |--- dist_right_cm <= 54.44
+|   |   |   |   |   |--- class: TURN_LEFT
+|   |   |   |   |--- dist_right_cm >  54.44
+|   |   |   |   |   |--- class: TURN_RIGHT
+|   |   |   |--- dist_left_cm >  57.51
+|   |   |   |   |--- dist_left_cm <= 80.09
+|   |   |   |   |   |--- dist_right_cm <= 69.94
+|   |   |   |   |   |   |--- class: TURN_LEFT
+|   |   |   |   |   |--- dist_right_cm >  69.94
+|   |   |   |   |   |   |--- class: TURN_RIGHT
+|   |   |   |   |--- dist_left_cm >  80.09
+|   |   |   |   |   |--- dist_left_cm <= 100.40
+|   |   |   |   |   |   |--- dist_right_cm <= 89.48
+|   |   |   |   |   |   |   |--- class: TURN_LEFT
+|   |   |   |   |   |   |--- dist_right_cm >  89.48
+|   |   |   |   |   |   |   |--- class: TURN_RIGHT
+|   |   |   |   |   |--- dist_left_cm >  100.40
+|   |   |   |   |   |   |--- class: TURN_LEFT
+|   |   |--- dist_right_cm >  119.17
+|   |   |   |--- dist_left_cm <= 118.89
+|   |   |   |   |--- class: TURN_RIGHT
+|   |   |   |--- dist_left_cm >  118.89
+|   |   |   |   |--- class: TURN_RIGHT
+|   |--- dist_front_cm >  38.68
+|   |   |--- smoke_grad_mag <= 7.58
+|   |   |   |--- thermal_flux_kw_m2 <= 0.20
+|   |   |   |   |--- smoke_rate_dt <= 2.52
+|   |   |   |   |   |--- class: PATROL_FORWARD
+|   |   |   |   |--- smoke_rate_dt >  2.52
+|   |   |   |   |   |--- class: PATROL_FORWARD
+|   |   |   |--- thermal_flux_kw_m2 >  0.20
+|   |   |   |   |--- temp_c <= 35.58
+|   |   |   |   |   |--- class: APPROACH_SMOKE
+|   |   |   |   |--- temp_c >  35.58
+|   |   |   |   |   |--- class: APPROACH_SMOKE
+|   |   |--- smoke_grad_mag >  7.58
+|   |   |   |--- mq2_smoke_pct <= 51.49
+|   |   |   |   |--- yolo_fire_conf <= 0.28
+|   |   |   |   |   |--- flame_ir <= 0.50
+|   |   |   |   |   |   |--- smoke_rate_dt <= -0.69
+|   |   |   |   |   |   |   |--- class: PATROL_FORWARD
+|   |   |   |   |   |   |--- smoke_rate_dt >  -0.69
+|   |   |   |   |   |   |   |--- smoke_grad_mag <= 9.24
+|   |   |   |   |   |   |   |   |--- class: APPROACH_SMOKE
+|   |   |   |   |   |   |   |--- smoke_grad_mag >  9.24
+|   |   |   |   |   |   |   |   |--- class: APPROACH_SMOKE
+|   |   |   |   |   |--- flame_ir >  0.50
+|   |   |   |   |   |   |--- class: STOP_ALERT
+|   |   |   |   |--- yolo_fire_conf >  0.28
+|   |   |   |   |   |--- class: STOP_ALERT
+|   |   |   |--- mq2_smoke_pct >  51.49
+|   |   |   |   |--- mq2_smoke_pct <= 53.79
+|   |   |   |   |   |--- yolo_fire_conf <= 0.25
+|   |   |   |   |   |   |--- class: APPROACH_SMOKE
+|   |   |   |   |   |--- yolo_fire_conf >  0.25
+|   |   |   |   |   |   |--- class: STOP_ALERT
+|   |   |   |   |--- mq2_smoke_pct >  53.79
+|   |   |   |   |   |--- dist_left_cm <= 247.32
+|   |   |   |   |   |   |--- class: STOP_ALERT
+|   |   |   |   |   |--- dist_left_cm >  247.32
+|   |   |   |   |   |   |--- class: STOP_ALERT
+|--- thermal_flux_kw_m2 >  1.09
+|   |--- dist_right_cm <= 228.17
+|   |   |--- class: RETREAT_SAFE
+|   |--- dist_right_cm >  228.17
+|   |   |--- class: RETREAT_SAFE

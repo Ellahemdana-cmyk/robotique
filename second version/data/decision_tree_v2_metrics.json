@@ -1,0 +1,155 @@
+{
+  "dataset_path": "data/robot_movement_dataset_v2.csv",
+  "n_samples": 6000,
+  "train_samples": 4800,
+  "test_samples": 1200,
+  "baseline_v1_9feat": {
+    "name": "Arbre v1 (9 variables)",
+    "label_flat": "Arbre v1 (9 var. sans physique)",
+    "test_accuracy": 0.9425,
+    "test_f1_macro": 0.9425,
+    "cv5_mean": 0.9403,
+    "safety_recall": 0.9425,
+    "approach_recall": 0.905,
+    "latency_us": 252.8,
+    "size_kb": 20.03
+  },
+  "chosen_model": {
+    "algorithm": "DecisionTreeClassifier",
+    "version": "v2_physics",
+    "max_depth_limit": 8,
+    "actual_depth": 8,
+    "n_leaves": 24,
+    "test_accuracy": 0.9875,
+    "test_f1_macro": 0.9875,
+    "cv5_mean": 0.9912,
+    "safety_recall_retreat_stop": 0.995,
+    "approach_recall": 0.97,
+    "accuracy_gain_pct_points": 4.5,
+    "safety_recall_gain_pct_points": 5.25,
+    "physics_features_importance_pct": 40.27,
+    "model_size_kb": 8.85
+  },
+  "feature_importances": {
+    "dist_front_cm": 0.202,
+    "dist_left_cm": 0.0605,
+    "dist_right_cm": 0.1403,
+    "mq2_smoke_pct": 0.1055,
+    "flame_ir": 0.0077,
+    "temp_c": 0.0004,
+    "yolo_smoke_conf": 0.0,
+    "yolo_fire_conf": 0.0809,
+    "yolo_offset_x": 0.0,
+    "smoke_grad_mag": 0.1834,
+    "smoke_rate_dt": 0.0054,
+    "thermal_flux_kw_m2": 0.2139
+  },
+  "per_class_report": {
+    "PATROL_FORWARD": {
+      "precision": 0.9798994974874372,
+      "recall": 0.975,
+      "f1-score": 0.9774436090225563,
+      "support": 200.0
+    },
+    "TURN_LEFT": {
+      "precision": 1.0,
+      "recall": 0.99,
+      "f1-score": 0.9949748743718593,
+      "support": 200.0
+    },
+    "TURN_RIGHT": {
+      "precision": 0.9900990099009901,
+      "recall": 1.0,
+      "f1-score": 0.9950248756218906,
+      "support": 200.0
+    },
+    "APPROACH_SMOKE": {
+      "precision": 0.9748743718592965,
+      "recall": 0.97,
+      "f1-score": 0.9724310776942355,
+      "support": 200.0
+    },
+    "STOP_ALERT": {
+      "precision": 0.99,
+      "recall": 0.99,
+      "f1-score": 0.99,
+      "support": 200.0
+    },
+    "RETREAT_SAFE": {
+      "precision": 0.9900990099009901,
+      "recall": 1.0,
+      "f1-score": 0.9950248756218906,
+      "support": 200.0
+    },
+    "accuracy": 0.9875,
+    "macro avg": {
+      "precision": 0.987495314858119,
+      "recall": 0.9874999999999999,
+      "f1-score": 0.9874832187220721,
+      "support": 1200.0
+    },
+    "weighted avg": {
+      "precision": 0.9874953148581189,
+      "recall": 0.9875,
+      "f1-score": 0.9874832187220719,
+      "support": 1200.0
+    }
+  },
+  "model_comparison": [
+    {
+      "name": "Arbre v1 (9 variables)",
+      "label_flat": "Arbre v1 (9 var. sans physique)",
+      "test_accuracy": 0.9425,
+      "test_f1_macro": 0.9425,
+      "cv5_mean": 0.9403,
+      "safety_recall": 0.9425,
+      "approach_recall": 0.905,
+      "latency_us": 252.8,
+      "size_kb": 20.03
+    },
+    {
+      "name": "Arbre v2 Physics-Informed\n(12 var., depth=8)",
+      "label_flat": "Arbre v2 Physics-Informed (12 var., depth=8)",
+      "test_accuracy": 0.9875,
+      "test_f1_macro": 0.9875,
+      "cv5_mean": 0.9912,
+      "safety_recall": 0.995,
+      "approach_recall": 0.97,
+      "latency_us": 211.8,
+      "size_kb": 8.51
+    },
+    {
+      "name": "MLP Physics-Informed\n(MinMaxScaler + 64-32)",
+      "label_flat": "MLP Physics-Informed (MinMaxScaler + 64-32)",
+      "test_accuracy": 0.9975,
+      "test_f1_macro": 0.9975,
+      "cv5_mean": 0.9972,
+      "safety_recall": 0.995,
+      "approach_recall": 0.995,
+      "latency_us": 401.7,
+      "size_kb": 112.71
+    },
+    {
+      "name": "Random Forest v2\n(50 arbres, depth=8)",
+      "label_flat": "Random Forest v2 (50 arbres, depth=8)",
+      "test_accuracy": 0.9942,
+      "test_f1_macro": 0.9942,
+      "cv5_mean": 0.9957,
+      "safety_recall": 1.0,
+      "approach_recall": 0.98,
+      "latency_us": 3749.9,
+      "size_kb": 941.31
+    },
+    {
+      "name": "KNN v2 (k=5)\n(MinMaxScaler)",
+      "label_flat": "KNN v2 (k=5) (MinMaxScaler)",
+      "test_accuracy": 0.9708,
+      "test_f1_macro": 0.9708,
+      "cv5_mean": 0.9702,
+      "safety_recall": 0.9725,
+      "approach_recall": 0.925,
+      "latency_us": 1501.8,
+      "size_kb": 1033.43
+    }
+  ]
+}

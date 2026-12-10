@@ -1,0 +1,77 @@
+{
+  "axis_1_fick_hidden": {
+    "v1_off": {
+      "discovered": false,
+      "steps_to_detect": null,
+      "steps_run": 240,
+      "final_dist_cm": 426.0,
+      "final_mq2_pct": 14.0,
+      "final_grad_mag": 0.0
+    },
+    "v2_on": {
+      "discovered": true,
+      "steps_to_detect": 46,
+      "steps_run": 46,
+      "final_dist_cm": 80.2,
+      "final_mq2_pct": 53.3,
+      "final_grad_mag": 38.5
+    }
+  },
+  "axis_2_thermal": {
+    "v1_off": {
+      "max_chassis_temp_c": 60.32,
+      "final_chassis_temp_c": 52.41,
+      "retreat_triggered_step": 38,
+      "peak_q_rad_kw_m2": 0.94,
+      "overheated_ge_55c": true
+    },
+    "v2_on": {
+      "max_chassis_temp_c": 53.24,
+      "final_chassis_temp_c": 53.24,
+      "retreat_triggered_step": 1,
+      "peak_q_rad_kw_m2": 1.01,
+      "overheated_ge_55c": false
+    },
+    "temp_saved_c": 7.08
+  },
+  "axis_3_laplace": {
+    "v1_off": {
+      "mean_air_temp_c": 63.8,
+      "mean_bias_s3_cm": 20.09,
+      "bias_at_120cm_70c_cm": 9.73,
+      "error_at_120cm_70c_pct": 8.11,
+      "ref_true_cm": 287.9
+    },
+    "v2_on": {
+      "mean_air_temp_c": 58.4,
+      "mean_bias_s3_cm": 0.0,
+      "bias_at_120cm_70c_cm": 0.0,
+      "error_at_120cm_70c_pct": 0.0,
+      "ref_true_cm": 300.0
+    }
+  },
+  "axis_4_newton_potential": {
+    "v1_off": {
+      "wall_contacts": 6,
+      "min_wall_clearance_cm": 12.9
+    },
+    "v2_on": {
+      "wall_contacts": 0,
+      "min_wall_clearance_cm": 26.7
+    }
+  },
+  "axis_5_ohm_power": {
+    "v1_off": {
+      "peak_current_a": 5.67,
+      "energy_mwh": 85.6,
+      "final_soc_pct": 99.47
+    },
+    "v2_on": {
+      "peak_current_a": 4.53,
+      "energy_mwh": 67.88,
+      "final_soc_pct": 99.58
+    },
+    "peak_current_reduction_pct": 20.1,
+    "energy_reduction_pct": 20.7
+  }
+}
