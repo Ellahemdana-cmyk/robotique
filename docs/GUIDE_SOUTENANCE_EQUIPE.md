@@ -81,8 +81,8 @@
 1. **(0:00 – 1:00) Problématique & Architecture** : Présenter les slides 2 à 5 (besoin, exigences, schémas matériel/logiciel).
 2. **(1:00 – 2:00) Prototypes IA chiffrés** : Montrer `yolo_prototype_grid.png` (94,61 % rappel D-Fire, 0 faux positif sur soleil) et `dt_model_comparison.png` (98,42 % Accuracy, 198,9 µs, 14,7 Ko vs MLP/RF/KNN).
 3. **(2:00 – 4:15) Démonstration live Pygame** : Lancer `python simulation/robot_sim.py` :
-   - Touche `1` : laisser le robot éviter 2 obstacles (`PATROL_FORWARD` / `TURN_LEFT` / `TURN_RIGHT`).
-   - Touche `2` : montrer la montée MQ-2, l'apparition de la boîte `SMOKE` dans le HUD caméra YOLOv8n, le compteur `5/10` et le passage automatique en `STOP_ALERT` + alarme.
-   - Touche `3` : montrer `FLAMME IR : DÉTECTÉE`, `FIRE 0.82` et le recul `RETREAT_SAFE`.
-   - Cliquer à la souris pour déplacer la fumée en direct devant l'encadrant !
-4. **(4:15 – 5:00) Circuit Wokwi & Git** : Montrer le montage `simulation/wokwi/` et `git log --oneline` + tableau des tâches de l'équipe.
+   - Cliquer `S1 : Patrouille` : laisser le robot éviter les obstacles (`PATROL_FORWARD` / `TURN_LEFT`), et montrer le pilotage manuel (`8/2/4/6`) puis le retour en `Auto` (`M`).
+   - Cliquer `S2 : Fumée` : montrer la montée MQ-2, la boîte `SMOKE` dans le HUD caméra YOLOv8n, le compteur `10/10` et le passage en `STOP_ALERT` + alarme.
+   - Cliquer `S3 : Feu` : montrer `FLAMME IR : DÉTECTÉE`, `FIRE 0.82` et le recul `RETREAT_SAFE`.
+   - Bonus direct : cliquer **`+ Upload Photo (U)`** (ou **`Cam Tel (L)`** via DroidCam) pour analyser une vraie photo/scène filmée en direct devant l'encadrant !
+4. **(4:15 – 5:00) Notebooks & Git** : Montrer `ai_vision/notebooks/optimize_yolov8n_dfire.ipynb`, le montage complémentaire `simulation/wokwi/`, et `git log --oneline` + répartition de l'équipe.

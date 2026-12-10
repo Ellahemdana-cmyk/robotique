@@ -54,11 +54,21 @@ depthinkers-smoke-robot/
 
 **Commandes pendant la démonstration :**
 - Boutons **`S1 : Patrouille`**, **`S2 : Fumée`**, **`S3 : Feu`** (ou `F1`/`F2`/`F3`, ou `1`/`2`/`3` en mode Auto) : charger les 3 scénarios
-- **`U`** ou bouton **`Photo (U)`** : importer une photo depuis le PC pour obtenir en direct la prédiction YOLOv8n et la réaction de l'Arbre de Décision (**`C`** / **`Cam 2D (C)`** pour revenir)
+- **`+ Upload Photo (U)`** ou **glisser-déposer une image** sur la fenêtre : analyse instantanée YOLOv8n + réaction de l'Arbre de Décision
+- **`Cam Tel (L)`** (ou `--camera <IP|0>`) : flux vidéo **temps réel** depuis votre téléphone (**DroidCam** `:4747/video`, **IP Webcam** `:8080/video`) ou webcam PC
+- **`Cam 2D (C)`** : revenir à la caméra simulée du robot
 - **`8` / `2` / `4` / `6`** (ou Flèches `↑ ↓ ← →`) : prendre le contrôle manuel du robot (Avancer / Reculer / Gauche / Droite)
 - `M` : basculer entre pilotage **Autonome (Arbre de Décision)** et **Manuel**
 - `Clic gauche` : placer / déplacer une source de fumée | `Clic droit` : activer / désactiver un foyer de flamme
 - `Y` : forcer une inférence live chronométrée YOLOv8n | `Espace` : pause | `R` : réinitialiser | `S` : capture PNG
+
+### Connexion rapide à la caméra de votre téléphone (DroidCam)
+1. Installez **DroidCam** sur votre téléphone (Android / iPhone) et connectez votre PC et votre téléphone au **même Wi-Fi** (ou activez le **Partage de connexion** du téléphone).
+2. Ouvrez DroidCam sur le téléphone : notez l'adresse IP affichée (ex. `192.168.1.25`, port `4747`).
+3. Dans le simulateur, cliquez sur **`Cam Tel (L)`** (ou appuyez sur `L`), tapez simplement l'IP (ex. `192.168.1.25`) et appuyez sur **Entrée** — ou lancez directement :
+   ```powershell
+   .\.venv\Scripts\python.exe simulation\robot_sim.py --camera 192.168.1.25
+   ```
 
 Pour exécuter et capturer automatiquement les 3 scénarios en mode sans fenêtre :
 

@@ -455,6 +455,11 @@ def build_docx(metrics: dict) -> None:
     )
 
     add_heading(doc, "B.7 Scénarios simulés exécutés devant l'encadrant", level=2)
+    doc.add_paragraph(
+        "Le simulateur Pygame 2D intègre trois scénarios préconfigurés (S1, S2, S3), le placement interactif "
+        "de fumée/feu à la souris, un mode manuel complet (8/2/4/6), ainsi que l'analyse en direct d'une photo "
+        "importée (+ Upload Photo / Glisser-Déposer) ou d'un flux vidéo téléphone temps réel via DroidCam / IP Webcam (Cam Tel)."
+    )
     sim_rows = []
     for s in metrics["sim"]:
         sim_rows.append(
@@ -501,7 +506,7 @@ def build_docx(metrics: dict) -> None:
                 "IA #1 : Vision YOLOv8n",
                 f"D-Fire (4 306 img) : mAP@50 = {dfire_win['all_mAP50']*100:.2f} %, Recall danger = {dfire_img['hazard_recall']*100:.2f} %, "
                 f"Faux positifs = {dfire_img['false_alarms']*100:.2f} %. CPU local : {yolo_loc['mean_latency_ms']:.1f} ms ({yolo_loc['mean_fps_cpu']:.1f} FPS).",
-                "ai_vision/evaluate_prototype.py\nai_vision/weights/best.pt",
+                "ai_vision/notebooks/\nai_vision/evaluate_prototype.py\nai_vision/weights/best.pt",
             ],
             [
                 "IA #2 : Arbre de Décision",
@@ -901,13 +906,14 @@ def build_pptx(metrics: dict) -> None:
 
     # Slide 7 : IA #2 Arbre de Décision
     dt_cm = metrics["dt"]["chosen_model"]
+    dt_comp = metrics["dt"]["model_comparison"]
     s7 = prs.slides.add_slide(blank_layout)
     add_header(s7, "Prototype IA #2 : Arbre de Décision (Mouvement)", "Critères A.4 / B.8")
     s7.shapes.add_picture(str(FIGURES_DIR / "dt_model_comparison.png"), PptxInches(0.4), PptxInches(1.2), width=PptxInches(8.2))
     s7.shapes.add_picture(str(FIGURES_DIR / "dt_feature_importance.png"), PptxInches(8.75), PptxInches(1.2), width=PptxInches(4.25))
-    add_card(s7, 0.4, 5.0, 12.6, 1.95, "Pourquoi l'Arbre de Décision (depth=8, 47 feuilles) plutôt que MLP / Random Forest ?", [
+    add_card(s7, 0.4, 5.0, 12.6, 1.95, f"Pourquoi l'Arbre de Décision (depth={dt_cm['actual_depth']}, {dt_cm['n_leaves']} feuilles) plutôt que MLP / Random Forest ?", [
         f"Accuracy Test = {dt_cm['test_accuracy']*100:.2f} % | F1-macro = {dt_cm['test_f1_macro']:.4f} | Recall sécurité (Retreat/Stop) = {dt_cm['safety_recall_retreat_stop']*100:.2f} %.",
-        f"Ultra-rapide ({metrics['dt']['model_comparison'][0]['latency_us']:.1f} µs vs 376 µs MLP et 3602 µs RF) et compact ({dt_cm['model_size_kb']:.1f} Ko), 100 % explicable et exporté en C pur."
+        f"Ultra-rapide ({dt_comp[0]['latency_us']:.1f} µs vs {dt_comp[1]['latency_us']:.0f} µs MLP et {dt_comp[2]['latency_us']:.0f} µs RF) et compact ({dt_cm['model_size_kb']:.1f} Ko), 100 % explicable et exporté en C pur."
     ], accent=C_GREEN)
 
     # Slide 8 : Choix Simulation
@@ -950,8 +956,8 @@ def build_pptx(metrics: dict) -> None:
         p.font.bold = True
         p.font.color.rgb = C_NAVY
     add_card(s9, 0.38, 5.15, 12.58, 1.75, "Validation interactive en direct (simulation/robot_sim.py)", [
-        "En démo live : touches [1] [2] [3] pour basculer entre scénarios, clic gauche/droit pour déplacer fumée/feu devant le jury, "
-        "[Y] pour déclencher une inférence YOLOv8n live et observer la réaction instantanée de l'Arbre de Décision."
+        "En démo : boutons S1/S2/S3, clic G/D (fumée/feu), pilotage manuel [8/2/4/6], [+ Upload Photo (U)] / glisser-déposer, "
+        "et [Cam Tel (L)] pour analyser en direct la caméra du téléphone (DroidCam / IP Webcam) avec YOLOv8n + Arbre de Décision."
     ], accent=C_BLUE)
 
     # Slide 10 : Organisation Git & Équipe
@@ -961,9 +967,9 @@ def build_pptx(metrics: dict) -> None:
         f"{m} ({p}) : {r}" for m, p, r in TEAM_MEMBERS
     ], accent=C_BLUE)
     add_card(s10, 6.95, 1.3, 5.85, 5.5, "Structure du dépôt Git & Qualité", [
-        "ai_vision/ : poids YOLOv8n (.pt, .onnx, ncnn) + noeud RPi.",
+        "ai_vision/ : notebooks D-Fire, poids (.pt, .onnx, ncnn) + noeud RPi.",
         "ai_movement/ : générateur 6 000 éch., benchmark, Arbre + C.",
-        "simulation/ : simulateur Pygame 2D + montage Wokwi.",
+        "simulation/ : simulateur Pygame 2D (Photo + Cam Tel) + Wokwi.",
         "hardware/ : BOM chiffrée + câblage ESP8266/Arduino.",
         "docs/ : cahier des charges, justifications & guide soutenance.",
         "Commits atomiques par pôle (chore, feat, docs) sur main.",

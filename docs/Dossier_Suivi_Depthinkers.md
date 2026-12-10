@@ -103,14 +103,18 @@ Nous combinons **Pygame 2D (`simulation/robot_sim.py`)** + **Wokwi (`simulation/
 
 ### B.7 Scénarios simulés exécutés devant l'encadrant (Critère #7)
 
-Trois scénarios pré-configurés sont jouables en direct (touches `1`, `2`, `3`, plus placement interactif de fumée/feu à la souris) et validés automatiquement par `--record-scenarios` (`data/simulation_scenarios_log.json`) :
-1. **Scénario 1 — Patrouille & évitement :** Aucune fumée (`MQ-2 = 11,2 %`, `IR = 0`, `YOLO = 0/10`) → navigation autonome `PATROL_FORWARD`, alarme `OFF`.
+Trois scénarios pré-configurés sont jouables en direct (boutons cliquables `S1`/`S2`/`S3`, touches `F1`–`F3`, placement interactif de fumée/feu à la souris, plus prise de contrôle manuel **`8/2/4/6`**) et validés automatiquement par `--record-scenarios` (`data/simulation_scenarios_log.json`) :
+1. **Scénario 1 — Patrouille & évitement :** Aucune fumée (`MQ-2 = 11,2 %`, `IR = 0`, `YOLO = 0/10`) → navigation autonome `PATROL_FORWARD` et rotation sans blocage, alarme `OFF`.
 2. **Scénario 2 — Fumée + confirmation visuelle YOLOv8n :** Le robot approche la source, `MQ-2` atteint `54,3 %` (`ADC 556/1023`), YOLOv8n confirme `smoke = 0.743` sur `10/10` frames → transition vers `STOP_ALERT` et alarme `ON`.
 3. **Scénario 3 — Feu critique :** Flamme IR active (`IR = 1`), `T = 62,2 °C`, `MQ-2 = 56,6 %` et YOLOv8n `fire = 0.821` (`10/10`) → déclenchement `RETREAT_SAFE` et alarme `ON`.
 
+**Modes de test réels intégrés au simulateur :**
+- **`+ Upload Photo (U)` & Glisser-Déposer :** permet d'importer n'importe quelle photo réelle de feu ou de fumée pour vérifier instantanément la détection YOLOv8n et la réaction motrice de l'Arbre de Décision.
+- **`Cam Tel (L)` (`--camera <IP|0>`) :** connecte directement le simulateur en Wi-Fi au flux vidéo live d'un téléphone (**DroidCam** `:4747/video`, **IP Webcam** `:8080/video`) ou d'une webcam PC pour tester le modèle sur des scènes réelles filmées en direct devant le jury.
+
 ### B.8 Prototypes IA opérationnels et chiffrés (Critère #8)
 
-- **IA #1 Vision :** `ai_vision/evaluate_prototype.py` + `ai_vision/rpi_robot_node.py` (résultats D-Fire et CPU documentés ci-dessus).
+- **IA #1 Vision :** `ai_vision/notebooks/optimize_yolov8n_dfire.ipynb`, `ai_vision/evaluate_prototype.py` et `ai_vision/rpi_robot_node.py` (résultats D-Fire et CPU documentés ci-dessus).
 - **IA #2 Mouvement :** `ai_movement/generate_dataset.py` + `ai_movement/train_decision_tree.py` (`Accuracy = 98,42 %`, `F1-macro = 0,9841`, `Recall sécurité = 96,50 %`).
 
 ---
