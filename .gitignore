@@ -1,0 +1,21 @@
+# Environnements virtuels & caches Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Fichiers temporaires & IDE
+.vscode/
+.idea/
+*.tmp
+*.bak
+~$*.docx
+~$*.pptx
+.DS_Store
+Thumbs.db
+
+# Captures temporaires utilisateur
+captures/
+logs/
