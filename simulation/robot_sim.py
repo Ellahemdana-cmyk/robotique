@@ -17,6 +17,7 @@ import json
 import math
 import os
 import sys
+import time
 from collections import deque
 from pathlib import Path
 
@@ -130,6 +131,23 @@ def cast_sonar_ray(
     return max_cm, (end_x, end_y)
 
 
+def _letterbox_thumb(img_bgr: np.ndarray, target_w: int = 388, target_h: int = 178) -> pygame.Surface:
+    """Redimensionne une image en conservant son ratio (fond sombre sans déformation)."""
+    h, w = img_bgr.shape[:2]
+    scale = min(target_w / max(w, 1), target_h / max(h, 1))
+    nw = max(1, int(round(w * scale)))
+    nh = max(1, int(round(h * scale)))
+    resized = cv2.resize(img_bgr, (nw, nh), interpolation=cv2.INTER_AREA)
+
+    canvas = np.full((target_h, target_w, 3), (15, 23, 42), dtype=np.uint8)
+    x_off = (target_w - nw) // 2
+    y_off = (target_h - nh) // 2
+    canvas[y_off : y_off + nh, x_off : x_off + nw] = resized
+
+    rgb = cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB)
+    return pygame.image.frombuffer(rgb.tobytes(), (target_w, target_h), "RGB").copy()
+
+
 class YoloVisionBridge:
     """Connecte le simulateur 2D au vrai modèle YOLOv8n entraîné sur D-Fire."""
 
@@ -146,26 +164,25 @@ class YoloVisionBridge:
         for key in ("clear", "smoke", "fire"):
             self.run_inference(key, force=True)
 
-    def run_inference(self, scene_key: str, force: bool = False) -> dict:
-        """Exécute YOLOv8n (ou retourne le cache) et retourne l'image annotée + confiances."""
-        if not force and scene_key in self._cache:
-            return self._cache[scene_key]
-
-        img_bgr = self.samples[scene_key].copy()
+    def infer_image_bgr(
+        self, img_bgr: np.ndarray, scene_key: str = "custom", source_name: str = ""
+    ) -> dict:
+        """Exécute YOLOv8n sur une image BGR arbitraire et retourne le verdict complet."""
+        annotated = img_bgr.copy()
         min_conf = min(YOLO_THRESHOLDS.values())
-        t0 = os.times()[4]
-        import time
 
         t_start = time.perf_counter()
-        res = self.model.predict(img_bgr, imgsz=640, conf=min_conf, verbose=False)[0]
+        res = self.model.predict(annotated, imgsz=640, conf=min_conf, verbose=False)[0]
         latency_ms = (time.perf_counter() - t_start) * 1000.0
-        _ = t0
 
         smoke_conf = 0.0
         fire_conf = 0.0
         best_score = -1.0
         best_ox = 0.0
-        w = img_bgr.shape[1]
+        num_det = 0
+        h, w = annotated.shape[:2]
+        font_scale = max(0.65, w / 800.0)
+        box_thick = max(2, int(round(w / 240.0)))
 
         if res.boxes is not None and len(res.boxes) > 0:
             for xyxy, conf, cls_id in zip(
@@ -176,17 +193,18 @@ class YoloVisionBridge:
                 label = str(self.model.names.get(cls_id, cls_id)).lower()
                 if conf < YOLO_THRESHOLDS.get(label, 0.50):
                     continue
+                num_det += 1
                 x1, y1, x2, y2 = [int(round(v)) for v in xyxy]
                 color = (190, 190, 190) if label == "smoke" else (40, 60, 240)
-                cv2.rectangle(img_bgr, (x1, y1), (x2, y2), color, 4)
+                cv2.rectangle(annotated, (x1, y1), (x2, y2), color, box_thick)
                 cv2.putText(
-                    img_bgr,
+                    annotated,
                     f"{label.upper()} {conf:.2f}",
-                    (x1, max(y1 - 8, 22)),
+                    (x1, max(y1 - 8, int(24 * font_scale))),
                     cv2.FONT_HERSHEY_SIMPLEX,
-                    0.85,
+                    font_scale,
                     color,
-                    2,
+                    max(2, box_thick - 1),
                 )
                 cx = 0.5 * (x1 + x2)
                 ox = float(np.clip((cx / max(w, 1) - 0.5) * 2.0, -1.0, 1.0))
@@ -199,18 +217,33 @@ class YoloVisionBridge:
                     best_score = prio
                     best_ox = ox
 
-        thumb_bgr = cv2.resize(img_bgr, (388, 178), interpolation=cv2.INTER_AREA)
-        thumb_rgb = cv2.cvtColor(thumb_bgr, cv2.COLOR_BGR2RGB)
-        surf = pygame.image.frombuffer(thumb_rgb.tobytes(), (388, 178), "RGB").copy()
+        if fire_conf >= YOLO_THRESHOLDS["fire"] and smoke_conf >= YOLO_THRESHOLDS["smoke"]:
+            verdict_text = "FEU + FUMÉE"
+        elif fire_conf >= YOLO_THRESHOLDS["fire"]:
+            verdict_text = "FEU DÉTECTÉ"
+        elif smoke_conf >= YOLO_THRESHOLDS["smoke"]:
+            verdict_text = "FUMÉE DÉTECTÉE"
+        else:
+            verdict_text = "SAIN (Aucun danger)"
 
-        data = {
+        surf = _letterbox_thumb(annotated, 388, 178)
+        return {
             "scene_key": scene_key,
+            "source_name": source_name,
             "surface": surf,
             "smoke_conf": round(smoke_conf, 3),
             "fire_conf": round(fire_conf, 3),
             "offset_x": round(best_ox, 3),
             "latency_ms": round(latency_ms, 1),
+            "num_detections": num_det,
+            "verdict_text": verdict_text,
         }
+
+    def run_inference(self, scene_key: str, force: bool = False) -> dict:
+        """Exécute YOLOv8n (ou retourne le cache) sur une scène simulée."""
+        if not force and scene_key in self._cache:
+            return self._cache[scene_key]
+        data = self.infer_image_bgr(self.samples[scene_key], scene_key=scene_key)
         self._cache[scene_key] = data
         return data
 
@@ -240,14 +273,75 @@ class RobotSimulator:
         self.paused = False
         self.scenario_id = 1
         self.tick_count = 0
+        self.custom_image_result: dict | None = None
         self.ui_buttons: list[tuple[pygame.Rect, callable]] = []
         self.load_scenario(1)
+
+    def analyze_image_file(self, file_path: str | Path) -> dict:
+        """Charge une photo (chemins accentués supportés) et l'analyse avec YOLOv8n."""
+        path = Path(file_path)
+        raw = np.fromfile(str(path), dtype=np.uint8)
+        img_bgr = cv2.imdecode(raw, cv2.IMREAD_COLOR)
+        if img_bgr is None:
+            raise ValueError(f"Impossible de lire l'image : {path}")
+
+        res = self.yolo_bridge.infer_image_bgr(img_bgr, scene_key="custom", source_name=path.name)
+        self.custom_image_result = res
+
+        detected = (res["smoke_conf"] >= YOLO_THRESHOLDS["smoke"]) or (
+            res["fire_conf"] >= YOLO_THRESHOLDS["fire"]
+        )
+        self.vision_history.clear()
+        for _ in range(5):
+            self.vision_history.append(detected)
+
+        self.telemetry = self.sense_environment()
+        print(
+            f"[PHOTO] {path.name} -> {res['verdict_text']} | "
+            f"smoke={res['smoke_conf']:.2f}, fire={res['fire_conf']:.2f} | "
+            f"{res['latency_ms']:.1f} ms | action={self.telemetry['final_action']}"
+        )
+        return res
+
+    def upload_custom_photo(self) -> None:
+        """Ouvre le sélecteur de fichier Windows pour analyser une photo en direct."""
+        import tkinter as tk
+        from tkinter import filedialog
+
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        try:
+            chosen = filedialog.askopenfilename(
+                parent=root,
+                title="Choisir une photo à analyser par YOLOv8n (Depthinkers)",
+                filetypes=[
+                    ("Images", "*.jpg *.jpeg *.png *.bmp *.webp"),
+                    ("Tous les fichiers", "*.*"),
+                ],
+            )
+        finally:
+            root.destroy()
+
+        if chosen:
+            try:
+                self.analyze_image_file(chosen)
+            except Exception as exc:
+                print(f"Erreur lecture image : {exc}")
+
+    def clear_custom_photo(self) -> None:
+        """Revient à la caméra 2D simulée."""
+        if self.custom_image_result is not None:
+            self.custom_image_result = None
+            self.vision_history.clear()
+            self.telemetry = self.sense_environment()
 
     def load_scenario(self, scenario_id: int) -> None:
         """Initialise l'un des 3 scénarios démonstratifs."""
         self.scenario_id = scenario_id
         self.tick_count = 0
         self.trail: deque[tuple[float, float]] = deque(maxlen=180)
+        self.custom_image_result = None
         self.vision_history: deque[bool] = deque(maxlen=10)
         self.override_reason = ""
         self.last_action = "PATROL_FORWARD"
@@ -324,38 +418,45 @@ class RobotSimulator:
                 temp_c += 66.0 * math.exp(-((dist_f / 165.0) ** 2))
         temp_c = float(np.clip(temp_c, 18.0, 96.0))
 
-        # 4. Caméra embarquée -> quelle scène entre dans le cône FOV (±34°, portée 290 px) ?
-        scene_key = "clear"
-        cam_offset_x = 0.0
+        # 4. Caméra embarquée (ou photo importée manuellement par l'utilisateur)
+        if self.custom_image_result is not None:
+            yolo_out = self.custom_image_result
+            scene_key = "custom"
+            yolo_smoke = yolo_out["smoke_conf"]
+            yolo_fire = yolo_out["fire_conf"]
+            yolo_ox = yolo_out["offset_x"]
+        else:
+            scene_key = "clear"
+            cam_offset_x = 0.0
 
-        def in_camera_cone(target: tuple[float, float] | None, max_range_px: float = 295.0) -> tuple[bool, float]:
-            if target is None:
+            def in_camera_cone(target: tuple[float, float] | None, max_range_px: float = 295.0) -> tuple[bool, float]:
+                if target is None:
+                    return False, 0.0
+                tx, ty = target
+                dist = math.hypot(tx - self.robot_x, ty - self.robot_y)
+                if dist > max_range_px:
+                    return False, 0.0
+                if segment_blocked((self.robot_x, self.robot_y), target, self.obstacles):
+                    return False, 0.0
+                ang = math.atan2(ty - self.robot_y, tx - self.robot_x)
+                diff = (ang - self.robot_angle + math.pi) % (2 * math.pi) - math.pi
+                if abs(diff) <= math.radians(36):
+                    return True, float(np.clip(diff / math.radians(36), -1.0, 1.0))
                 return False, 0.0
-            tx, ty = target
-            dist = math.hypot(tx - self.robot_x, ty - self.robot_y)
-            if dist > max_range_px:
-                return False, 0.0
-            if segment_blocked((self.robot_x, self.robot_y), target, self.obstacles):
-                return False, 0.0
-            ang = math.atan2(ty - self.robot_y, tx - self.robot_x)
-            diff = (ang - self.robot_angle + math.pi) % (2 * math.pi) - math.pi
-            if abs(diff) <= math.radians(36):
-                return True, float(np.clip(diff / math.radians(36), -1.0, 1.0))
-            return False, 0.0
 
-        see_fire, ox_fire = in_camera_cone(self.fire_source, 275.0)
-        see_smoke, ox_smoke = in_camera_cone(self.smoke_source, 295.0)
-        if see_fire:
-            scene_key = "fire"
-            cam_offset_x = ox_fire
-        elif see_smoke:
-            scene_key = "smoke"
-            cam_offset_x = ox_smoke
+            see_fire, ox_fire = in_camera_cone(self.fire_source, 275.0)
+            see_smoke, ox_smoke = in_camera_cone(self.smoke_source, 295.0)
+            if see_fire:
+                scene_key = "fire"
+                cam_offset_x = ox_fire
+            elif see_smoke:
+                scene_key = "smoke"
+                cam_offset_x = ox_smoke
 
-        yolo_out = self.yolo_bridge.run_inference(scene_key)
-        yolo_smoke = yolo_out["smoke_conf"]
-        yolo_fire = yolo_out["fire_conf"]
-        yolo_ox = cam_offset_x if scene_key != "clear" else 0.0
+            yolo_out = self.yolo_bridge.run_inference(scene_key)
+            yolo_smoke = yolo_out["smoke_conf"]
+            yolo_fire = yolo_out["fire_conf"]
+            yolo_ox = cam_offset_x if scene_key != "clear" else 0.0
 
         self.vision_history.append(
             (yolo_smoke >= YOLO_THRESHOLDS["smoke"]) or (yolo_fire >= YOLO_THRESHOLDS["fire"])
@@ -626,10 +727,19 @@ class RobotSimulator:
         y = HUD_RECT.top + 14
         tel = self.telemetry
 
-        # 1. Caméra Raspberry Pi + YOLOv8n
-        hdr = self.font_h2.render(
-            f"CAMÉRA RPi — YOLOv8n ({tel['yolo_latency_ms']:.1f} ms)", True, (56, 189, 248)
-        )
+        # 1. Caméra Raspberry Pi + YOLOv8n (ou photo importée)
+        if self.custom_image_result is not None:
+            ci = self.custom_image_result
+            short_name = ci["source_name"][:14]
+            is_danger = (ci["fire_conf"] >= YOLO_THRESHOLDS["fire"]) or (
+                ci["smoke_conf"] >= YOLO_THRESHOLDS["smoke"]
+            )
+            hdr_col = (248, 113, 113) if is_danger else (74, 222, 128)
+            hdr_txt = f"PHOTO ({short_name}) : {ci['verdict_text']} ({tel['yolo_latency_ms']:.0f} ms)"
+        else:
+            hdr_col = (56, 189, 248)
+            hdr_txt = f"CAMÉRA RPi — YOLOv8n ({tel['yolo_latency_ms']:.1f} ms)"
+        hdr = self.font_h2.render(hdr_txt, True, hdr_col)
         self.screen.blit(hdr, (x0, y))
         y += 24
         self.screen.blit(tel["yolo_surface"], (x0, y))
@@ -747,20 +857,26 @@ class RobotSimulator:
             _draw_btn(r, lbl, act_flag, acol, fn)
         y += 34
 
+        btn_w2, gap2 = 92, 6
+        photo_lbl = "Cam 2D (C)" if self.custom_image_result is not None else "Photo (U)"
+        photo_col = (245, 158, 11) if self.custom_image_result is not None else (56, 189, 248)
+        photo_fn = self.clear_custom_photo if self.custom_image_result is not None else self.upload_custom_photo
+
         row2_defs = [
+            (photo_lbl, self.custom_image_result is not None, photo_col, photo_fn),
             ("Reset (R)", False, (56, 189, 248), lambda: self.load_scenario(self.scenario_id)),
-            ("Reprendre" if self.paused else "Pause", self.paused, (250, 204, 21), lambda: setattr(self, "paused", not self.paused)),
-            ("Mode: Manuel" if self.manual_mode else "Mode: Auto", self.manual_mode, (56, 189, 248), lambda: setattr(self, "manual_mode", not self.manual_mode)),
+            ("Play" if self.paused else "Pause", self.paused, (250, 204, 21), lambda: setattr(self, "paused", not self.paused)),
+            ("Manuel" if self.manual_mode else "Auto", self.manual_mode, (56, 189, 248), lambda: setattr(self, "manual_mode", not self.manual_mode)),
         ]
         for idx, (lbl, act_flag, acol, fn) in enumerate(row2_defs):
-            r = pygame.Rect(x0 + idx * (btn_w + gap), y, btn_w, 25)
+            r = pygame.Rect(x0 + idx * (btn_w2 + gap2), y, btn_w2, 25)
             _draw_btn(r, lbl, act_flag, acol, fn)
         y += 31
 
         controls = [
             "Piloter : [8] Avancer  [2] Reculer  [4] Gauche  [6] Droite (ou Flèches)",
-            "Scénarios : Clic S1/S2/S3 ou [F1/F2/F3] | [M] Repasser en Auto",
-            "Souris : [Clic G] Fumée | [Clic D] Feu | [Y] YOLO live | [S] Capture",
+            "Photo : [U] Importer image | [C] Retour Cam 2D | [M] Auto/Manuel",
+            "Scénarios : Clic S1/S2/S3 ou [F1-F3] | Souris : G=Fumée, D=Feu",
         ]
         for line in controls:
             self.screen.blit(self.font_small.render(line, True, (148, 163, 184)), (x0, y))
@@ -810,6 +926,10 @@ class RobotSimulator:
                         self.paused = not self.paused
                     elif event.key == pygame.K_r or ch == "r":
                         self.load_scenario(self.scenario_id)
+                    elif event.key == pygame.K_u or ch == "u":
+                        self.upload_custom_photo()
+                    elif event.key == pygame.K_c or ch == "c":
+                        self.clear_custom_photo()
                     elif event.key == pygame.K_y or ch == "y":
                         self.yolo_bridge.run_inference(self.telemetry["scene_key"], force=True)
                     elif event.key == pygame.K_s or ch == "s":

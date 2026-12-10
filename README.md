@@ -11,6 +11,7 @@ Projet de robot mobile combinant **capteurs physiques embarqués** (MQ-2, Flamme
 ```text
 depthinkers-smoke-robot/
 ├── ai_vision/
+│   ├── notebooks/             # Notebooks d'entraînement & optimisation YOLOv8n D-Fire
 │   ├── weights/               # Poids YOLOv8n entraînés sur D-Fire (best.pt, best_640.onnx, best_ncnn_640)
 │   ├── samples/               # Images de test (fire_and_smoke, smoke, no_fire, sunset_glare)
 │   ├── evaluate_prototype.py  # Benchmark CPU local & planche annotée YOLOv8n
@@ -52,12 +53,12 @@ depthinkers-smoke-robot/
 ```
 
 **Commandes pendant la démonstration :**
-- `1`, `2`, `3` : charger les 3 scénarios (Patrouille, Fumée + YOLOv8n, Feu critique + Recul)
-- `Clic gauche` : placer / déplacer une source de fumée
-- `Clic droit` : activer / désactiver un foyer de flamme
-- `M` : basculer entre pilotage **Autonome (Arbre de Décision)** et **Manuel (Flèches)**
-- `Y` : forcer une inférence live chronométrée YOLOv8n
-- `Espace` : pause | `R` : réinitialiser | `S` : capture d'écran PNG
+- Boutons **`S1 : Patrouille`**, **`S2 : Fumée`**, **`S3 : Feu`** (ou `F1`/`F2`/`F3`, ou `1`/`2`/`3` en mode Auto) : charger les 3 scénarios
+- **`U`** ou bouton **`Photo (U)`** : importer une photo depuis le PC pour obtenir en direct la prédiction YOLOv8n et la réaction de l'Arbre de Décision (**`C`** / **`Cam 2D (C)`** pour revenir)
+- **`8` / `2` / `4` / `6`** (ou Flèches `↑ ↓ ← →`) : prendre le contrôle manuel du robot (Avancer / Reculer / Gauche / Droite)
+- `M` : basculer entre pilotage **Autonome (Arbre de Décision)** et **Manuel**
+- `Clic gauche` : placer / déplacer une source de fumée | `Clic droit` : activer / désactiver un foyer de flamme
+- `Y` : forcer une inférence live chronométrée YOLOv8n | `Espace` : pause | `R` : réinitialiser | `S` : capture PNG
 
 Pour exécuter et capturer automatiquement les 3 scénarios en mode sans fenêtre :
 
