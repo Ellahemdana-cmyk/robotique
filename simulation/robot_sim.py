@@ -240,6 +240,7 @@ class RobotSimulator:
         self.paused = False
         self.scenario_id = 1
         self.tick_count = 0
+        self.ui_buttons: list[tuple[pygame.Rect, callable]] = []
         self.load_scenario(1)
 
     def load_scenario(self, scenario_id: int) -> None:
@@ -394,7 +395,7 @@ class RobotSimulator:
             self.turn_commit_frames -= 1
         elif final_action in {"TURN_LEFT", "TURN_RIGHT"}:
             self.turn_commit_dir = final_action
-            self.turn_commit_frames = 10
+            self.turn_commit_frames = 14
 
         alarm_active = (
             (mq2_pct >= 54.0)
@@ -458,11 +459,11 @@ class RobotSimulator:
                 # Légère dérive d'exploration pour parcourir toute la pièce
                 omega = 0.008 * math.sin(self.tick_count * 0.03)
             elif act == "TURN_LEFT":
-                speed = 0.35
-                omega = -0.075
+                speed = -0.8 if tel["dist_front_cm"] < 20.0 else 0.0
+                omega = -0.095
             elif act == "TURN_RIGHT":
-                speed = 0.35
-                omega = 0.075
+                speed = -0.8 if tel["dist_front_cm"] < 20.0 else 0.0
+                omega = 0.095
             elif act == "APPROACH_SMOKE":
                 speed = 1.55
                 omega = 0.05 * tel["yolo_offset_x"]
@@ -487,17 +488,23 @@ class RobotSimulator:
         nx = self.robot_x + math.cos(self.robot_angle) * speed
         ny = self.robot_y + math.sin(self.robot_angle) * speed
 
+        def _collides(px: float, py: float) -> bool:
+            for a in np.linspace(0, 2 * math.pi, 8, endpoint=False):
+                if point_hits_wall(px + 15 * math.cos(a), py + 15 * math.sin(a), self.obstacles):
+                    return True
+            return False
+
         # Collision sécurité (rayon châssis = 15 px)
-        margin_hit = False
-        for a in np.linspace(0, 2 * math.pi, 8, endpoint=False):
-            if point_hits_wall(nx + 15 * math.cos(a), ny + 15 * math.sin(a), self.obstacles):
-                margin_hit = True
-                break
-        if not margin_hit:
+        if not _collides(nx, ny):
             self.robot_x, self.robot_y = nx, ny
         else:
-            # Petite rotation pour débloquer contre un mur si marche arrière/avant touche
-            self.robot_angle += 0.14 if tel["dist_left_cm"] >= tel["dist_right_cm"] else -0.14
+            # Dégagement léger + rotation cohérente avec le sens demandé
+            bx = self.robot_x - math.cos(self.robot_angle) * 2.0
+            by = self.robot_y - math.sin(self.robot_angle) * 2.0
+            if not _collides(bx, by):
+                self.robot_x, self.robot_y = bx, by
+            turn_step = math.copysign(0.14, omega) if abs(omega) > 1e-4 else (-0.14 if tel["dist_left_cm"] >= tel["dist_right_cm"] else 0.14)
+            self.robot_angle = (self.robot_angle + turn_step) % (2 * math.pi)
 
         if self.tick_count % 3 == 0:
             self.trail.append((self.robot_x, self.robot_y))
@@ -709,23 +716,55 @@ class RobotSimulator:
             al_txt = "ÉTAT NOMINAL : Buzzer OFF | LED Verte | Surveillance"
             al_col = (220, 252, 231)
         self.screen.blit(self.font_small.render(al_txt, True, al_col), (x0 + 10, y + 7))
-        y += 40
+        y += 38
 
-        # 4. Commandes démo
+        # 4. Boutons cliquables & commandes démo
         pygame.draw.line(self.screen, (51, 65, 85), (x0, y), (HUD_RECT.right - 16, y), 1)
-        y += 8
-        controls = [
-            "Commandes Démo Encadrant :",
-            "  [1] Scénario Patrouille   [2] Scénario Fumée   [3] Scénario Feu",
-            "  [Clic G] Déplacer/Créer Fumée   [Clic D] Activer/Couper Feu",
-            "  [M] Manuel/Auto   [Y] Inférence YOLOv8n live   [Espace] Pause",
-            "  [R] Réinitialiser scénario   [S] Capture écran PNG",
+        y += 7
+        self.screen.blit(self.font_body.render("Scénarios & Contrôles (Cliquer ou Clavier) :", True, (226, 232, 240)), (x0, y))
+        y += 20
+
+        self.ui_buttons = []
+        btn_w, gap = 124, 8
+
+        def _draw_btn(rect: pygame.Rect, label: str, active: bool, active_col: tuple[int, int, int], action_fn) -> None:
+            bg = active_col if active else (30, 41, 59)
+            border = (248, 250, 252) if active else (71, 85, 105)
+            txt_col = (15, 23, 42) if active else (226, 232, 240)
+            pygame.draw.rect(self.screen, bg, rect, border_radius=6)
+            pygame.draw.rect(self.screen, border, rect, width=1, border_radius=6)
+            lbl = self.font_small.render(label, True, txt_col)
+            self.screen.blit(lbl, (rect.centerx - lbl.get_width() // 2, rect.centery - lbl.get_height() // 2))
+            self.ui_buttons.append((rect, action_fn))
+
+        row1_defs = [
+            ("S1 : Patrouille", self.scenario_id == 1, (34, 197, 94), lambda: self.load_scenario(1)),
+            ("S2 : Fumée", self.scenario_id == 2, (245, 158, 11), lambda: self.load_scenario(2)),
+            ("S3 : Feu", self.scenario_id == 3, (239, 68, 68), lambda: self.load_scenario(3)),
         ]
-        for idx, line in enumerate(controls):
-            col = (226, 232, 240) if idx == 0 else (148, 163, 184)
-            fnt = self.font_small if idx > 0 else self.font_body
-            self.screen.blit(fnt.render(line, True, col), (x0, y))
-            y += 17
+        for idx, (lbl, act_flag, acol, fn) in enumerate(row1_defs):
+            r = pygame.Rect(x0 + idx * (btn_w + gap), y, btn_w, 28)
+            _draw_btn(r, lbl, act_flag, acol, fn)
+        y += 34
+
+        row2_defs = [
+            ("Reset (R)", False, (56, 189, 248), lambda: self.load_scenario(self.scenario_id)),
+            ("Reprendre" if self.paused else "Pause", self.paused, (250, 204, 21), lambda: setattr(self, "paused", not self.paused)),
+            ("Mode: Manuel" if self.manual_mode else "Mode: Auto", self.manual_mode, (56, 189, 248), lambda: setattr(self, "manual_mode", not self.manual_mode)),
+        ]
+        for idx, (lbl, act_flag, acol, fn) in enumerate(row2_defs):
+            r = pygame.Rect(x0 + idx * (btn_w + gap), y, btn_w, 25)
+            _draw_btn(r, lbl, act_flag, acol, fn)
+        y += 31
+
+        controls = [
+            "Clavier : [1/2/3] ou [&/é/\"] Scénarios | [M] Manuel | [Espace] Pause",
+            "Souris : [Clic G] Placer Fumée | [Clic D] Activer/Couper Feu",
+            "Autres : [Y] Inférence YOLOv8n live | [R] Reset | [S] Capture PNG",
+        ]
+        for line in controls:
+            self.screen.blit(self.font_small.render(line, True, (148, 163, 184)), (x0, y))
+            y += 16
 
     def render(self) -> None:
         self.draw_arena()
@@ -741,32 +780,40 @@ class RobotSimulator:
                 if event.type == pygame.QUIT:
                     running = False
                 elif event.type == pygame.KEYDOWN:
-                    if event.key in (pygame.K_ESCAPE, pygame.K_q):
+                    ch = event.unicode.lower() if event.unicode else ""
+                    if event.key == pygame.K_ESCAPE or ch == "q":
                         running = False
-                    elif event.key == pygame.K_1:
+                    elif event.key in (pygame.K_1, pygame.K_KP1, pygame.K_F1) or ch in ("1", "&"):
                         self.load_scenario(1)
-                    elif event.key == pygame.K_2:
+                    elif event.key in (pygame.K_2, pygame.K_KP2, pygame.K_F2) or ch in ("2", "é"):
                         self.load_scenario(2)
-                    elif event.key == pygame.K_3:
+                    elif event.key in (pygame.K_3, pygame.K_KP3, pygame.K_F3) or ch in ("3", '"'):
                         self.load_scenario(3)
-                    elif event.key == pygame.K_m:
+                    elif event.key == pygame.K_m or ch == "m":
                         self.manual_mode = not self.manual_mode
                     elif event.key == pygame.K_SPACE:
                         self.paused = not self.paused
-                    elif event.key == pygame.K_r:
+                    elif event.key == pygame.K_r or ch == "r":
                         self.load_scenario(self.scenario_id)
-                    elif event.key == pygame.K_y:
+                    elif event.key == pygame.K_y or ch == "y":
                         self.yolo_bridge.run_inference(self.telemetry["scene_key"], force=True)
-                    elif event.key == pygame.K_s:
+                    elif event.key == pygame.K_s or ch == "s":
                         FIGURES_DIR.mkdir(parents=True, exist_ok=True)
                         out = FIGURES_DIR / f"sim_capture_s{self.scenario_id}.png"
                         pygame.image.save(self.screen, str(out))
                         print(f"Capture enregistrée : {out}")
-                elif event.type == pygame.MOUSEBUTTONDOWN and ARENA_RECT.collidepoint(event.pos):
+                elif event.type == pygame.MOUSEBUTTONDOWN:
                     if event.button == 1:
-                        self.smoke_source = (float(event.pos[0]), float(event.pos[1]))
-                        self.smoke_radius = 235.0
-                    elif event.button == 3:
+                        clicked_btn = False
+                        for rect, action_fn in self.ui_buttons:
+                            if rect.collidepoint(event.pos):
+                                action_fn()
+                                clicked_btn = True
+                                break
+                        if not clicked_btn and ARENA_RECT.collidepoint(event.pos):
+                            self.smoke_source = (float(event.pos[0]), float(event.pos[1]))
+                            self.smoke_radius = 235.0
+                    elif event.button == 3 and ARENA_RECT.collidepoint(event.pos):
                         if self.fire_source is None:
                             self.fire_source = (float(event.pos[0]), float(event.pos[1]))
                             if self.smoke_source is None:
