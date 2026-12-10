@@ -1,0 +1,20 @@
+description: Ultralytics best model trained on /tmp/dfire_work/data_stage1.yaml
+author: Ultralytics
+date: "2026-12-03T00:20:15.634783+00:00"
+version: "8.4.225"
+license: AGPL-3.0 License (https://ultralytics.com/license)
+docs: https://docs.ultralytics.com
+stride: 32
+task: detect
+head: Detect
+batch: 1
+imgsz:
+- 640
+- 640
+names:
+  0: smoke
+  1: fire
+args:
+  quantize: null
+channels: 3
+end2end: false
