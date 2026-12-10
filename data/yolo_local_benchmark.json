@@ -1,0 +1,124 @@
+{
+  "model_path": "ai_vision/weights/best.pt",
+  "imgsz": 640,
+  "thresholds": {
+    "smoke": 0.3,
+    "fire": 0.35
+  },
+  "runs_per_sample": 3,
+  "mean_latency_ms": 67.07,
+  "mean_fps_cpu": 14.91,
+  "grid_figure": "docs/figures/yolo_prototype_grid.png",
+  "samples": [
+    {
+      "sample": "fire_and_smoke.jpg",
+      "title": "Feu + Fumée (scène réelle)",
+      "image_size": [
+        640,
+        360
+      ],
+      "latency_ms": 72.05,
+      "fps_cpu_est": 13.88,
+      "num_detections": 2,
+      "yolo_smoke_conf": 0.5932,
+      "yolo_fire_conf": 0.8207,
+      "yolo_offset_x": -0.5009,
+      "detections": [
+        {
+          "label": "fire",
+          "confidence": 0.8207,
+          "bbox_xyxy": [
+            106.2,
+            114.8,
+            213.3,
+            229.8
+          ],
+          "offset_x": -0.5009
+        },
+        {
+          "label": "smoke",
+          "confidence": 0.5932,
+          "bbox_xyxy": [
+            0.0,
+            3.1,
+            225.8,
+            314.3
+          ],
+          "offset_x": -0.6471
+        }
+      ],
+      "annotated_path": "docs/figures/yolo_sample_fire_and_smoke.jpg"
+    },
+    {
+      "sample": "smoke.jpg",
+      "title": "Fumée précoce sans flamme",
+      "image_size": [
+        1280,
+        720
+      ],
+      "latency_ms": 66.41,
+      "fps_cpu_est": 15.06,
+      "num_detections": 2,
+      "yolo_smoke_conf": 0.7434,
+      "yolo_fire_conf": 0.0,
+      "yolo_offset_x": 0.5427,
+      "detections": [
+        {
+          "label": "smoke",
+          "confidence": 0.7434,
+          "bbox_xyxy": [
+            810.7,
+            81.4,
+            1163.9,
+            229.1
+          ],
+          "offset_x": 0.5427
+        },
+        {
+          "label": "smoke",
+          "confidence": 0.317,
+          "bbox_xyxy": [
+            4.9,
+            177.2,
+            223.8,
+            352.8
+          ],
+          "offset_x": -0.8213
+        }
+      ],
+      "annotated_path": "docs/figures/yolo_sample_smoke.jpg"
+    },
+    {
+      "sample": "no_fire.jpg",
+      "title": "Scène saine (aucun danger)",
+      "image_size": [
+        1376,
+        714
+      ],
+      "latency_ms": 67.56,
+      "fps_cpu_est": 14.8,
+      "num_detections": 0,
+      "yolo_smoke_conf": 0.0,
+      "yolo_fire_conf": 0.0,
+      "yolo_offset_x": 0.0,
+      "detections": [],
+      "annotated_path": "docs/figures/yolo_sample_no_fire.jpg"
+    },
+    {
+      "sample": "sunset_glare.jpg",
+      "title": "Test faux positif (coucher de soleil)",
+      "image_size": [
+        640,
+        360
+      ],
+      "latency_ms": 62.26,
+      "fps_cpu_est": 16.06,
+      "num_detections": 0,
+      "yolo_smoke_conf": 0.0,
+      "yolo_fire_conf": 0.0,
+      "yolo_offset_x": 0.0,
+      "detections": [],
+      "annotated_path": "docs/figures/yolo_sample_sunset_glare.jpg"
+    }
+  ]
+}

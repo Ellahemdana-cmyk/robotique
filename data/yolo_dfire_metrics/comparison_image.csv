@@ -1,0 +1,7 @@
+model,profile,smoke_thr,fire_thr,smoke_P,smoke_R,fire_P,fire_R,exact_match,hazard_recall,false_alarms
+Baseline,default_0.50,0.5,0.5,97.7,79.53,99.21,78.39,84.44,84.88,0.65
+Baseline,baseline_tuned_0.30_0.35,0.3,0.35,95.91,92.31,97.77,90.4,91.69,94.18,2.09
+Stage 1,default_0.50,0.5,0.5,97.65,79.96,98.76,85.83,86.09,86.09,0.45
+Stage 1,baseline_tuned_0.30_0.35,0.3,0.35,96.6,91.35,96.85,93.72,92.1,94.61,1.55
+Stage 1,val_high_recall,0.35,0.42,96.8,88.76,97.69,91.03,90.59,92.74,1.25
+Stage 1,val_high_precision,0.41,0.45,97.39,85.97,98.42,89.24,89.34,90.4,0.7
