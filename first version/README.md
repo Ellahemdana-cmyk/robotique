@@ -9,9 +9,12 @@ Projet de robot mobile combinant **capteurs physiques embarqués** (MQ-2, Flamme
 ## Structure du dépôt
 
 ```text
-depthinkers-smoke-robot/
+depthinkers-smoke-robot/first version/
+├── notebooks/
+│   ├── optimize_yolov8n_dfire.ipynb  # Entraînement & optimisation YOLOv8n D-Fire (version retenue)
+│   ├── movement_decision_tree.ipynb  # EDA, benchmark & Arbre de Décision mouvement (exécuté)
+│   └── fire_smoke_detection.ipynb    # Référence baseline YOLOv8n + calibration seuils
 ├── ai_vision/
-│   ├── notebooks/             # Notebooks d'entraînement & optimisation YOLOv8n D-Fire
 │   ├── weights/               # Poids YOLOv8n entraînés sur D-Fire (best.pt, best_640.onnx, best_ncnn_640)
 │   ├── samples/               # Images de test (fire_and_smoke, smoke, no_fire, sunset_glare)
 │   ├── evaluate_prototype.py  # Benchmark CPU local & planche annotée YOLOv8n

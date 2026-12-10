@@ -555,14 +555,14 @@ def build_docx(metrics: dict) -> None:
                 "IA #1 : Vision YOLOv8n",
                 f"D-Fire (4 306 img) : mAP@50 = {dfire_win['all_mAP50']*100:.2f} %, Recall danger = {dfire_img['hazard_recall']*100:.2f} %, "
                 f"Faux positifs = {dfire_img['false_alarms']*100:.2f} %. CPU local : {yolo_loc['mean_latency_ms']:.1f} ms ({yolo_loc['mean_fps_cpu']:.1f} FPS).",
-                "ai_vision/notebooks/\nai_vision/evaluate_prototype.py\nai_vision/weights/best.pt",
+                "notebooks/optimize_yolov8n_dfire.ipynb\nai_vision/evaluate_prototype.py\nai_vision/weights/best.pt",
             ],
             [
                 "IA #2 : Arbre de Décision",
                 f"Dataset 6 000 éch. (test n=1 200) : Accuracy = {dt_cm['test_accuracy']*100:.2f} %, F1-macro = {dt_cm['test_f1_macro']:.4f}, "
                 f"Recall sécurité = {dt_cm['safety_recall_retreat_stop']*100:.2f} %, {dt_cm['n_leaves']} feuilles, "
                 f"{metrics['dt']['model_comparison'][0]['latency_us']:.1f} µs, {dt_cm['model_size_kb']:.1f} Ko.",
-                "ai_movement/train_decision_tree.py\nai_movement/models/movement_tree.joblib",
+                "notebooks/movement_decision_tree.ipynb\nai_movement/train_decision_tree.py\nai_movement/models/movement_tree.joblib",
             ],
         ],
         col_widths=[3.6, 8.6, 4.8],
@@ -573,7 +573,7 @@ def build_docx(metrics: dict) -> None:
     add_heading(doc, "C.9 Dépôt Git structuré & Matrice RACI", level=2)
     doc.add_paragraph(
         "Le projet est versionné sous GitHub (https://github.com/Ellahemdana-cmyk/robotique , dossier first version/ sur main) "
-        "avec une arborescence modulaire (ai_vision/, ai_movement/, simulation/, hardware/, data/, docs/) et des commits atomiques "
+        "avec une arborescence modulaire (notebooks/, ai_vision/, ai_movement/, simulation/, hardware/, data/, docs/) et des commits atomiques "
         "par pôle fonctionnel. Chaque membre dispose d'un périmètre propre tout en participant à la revue croisée avant intégration."
     )
     add_styled_table(
@@ -786,7 +786,7 @@ def convert_or_build_pdf(metrics: dict) -> None:
     story.append(KeepTogether([
         Paragraph("C.9 &amp; C.10 Organisation Git, Équipe &amp; Soutenance", st_h1),
         Paragraph(
-            "Le dépôt GitHub officiel (<a href=\"https://github.com/Ellahemdana-cmyk/robotique\" color=\"#0284C7\"><u>https://github.com/Ellahemdana-cmyk/robotique</u></a>, dossier <i>first version/</i>) est structuré par pôles (<i>ai_vision/</i>, <i>ai_movement/</i>, <i>simulation/</i>, <i>hardware/</i>, <i>docs/</i>). "
+            "Le dépôt GitHub officiel (<a href=\"https://github.com/Ellahemdana-cmyk/robotique\" color=\"#0284C7\"><u>https://github.com/Ellahemdana-cmyk/robotique</u></a>, dossier <i>first version/</i>) est structuré par pôles (<i>notebooks/</i>, <i>ai_vision/</i>, <i>ai_movement/</i>, <i>simulation/</i>, <i>hardware/</i>, <i>docs/</i>). "
             "Chaque membre dispose du guide <i>docs/GUIDE_SOUTENANCE_EQUIPE.md</i> afin de pouvoir expliquer n'importe quelle brique lors du suivi.",
             st_body,
         ),
@@ -1068,7 +1068,8 @@ def build_pptx(metrics: dict) -> None:
     ], accent=C_BLUE)
     add_card(s10, 6.95, 1.3, 5.85, 5.5, "Structure du dépôt Git & Qualité", [
         "GitHub : github.com/Ellahemdana-cmyk/robotique (first version/)",
-        "ai_vision/ : notebooks D-Fire, poids (.pt, .onnx, ncnn) + noeud RPi.",
+        "notebooks/ : optimize_yolov8n_dfire.ipynb & movement_decision_tree.ipynb.",
+        "ai_vision/ : poids (.pt, .onnx, ncnn), evaluate & noeud RPi.",
         "ai_movement/ : générateur 6 000 éch., benchmark, Arbre + C.",
         "simulation/ : simulateur Pygame 2D (Photo + Cam Tel) + Wokwi.",
         "hardware/ : BOM chiffrée + câblage ESP8266/Arduino.",

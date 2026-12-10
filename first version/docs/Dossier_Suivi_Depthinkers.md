@@ -153,8 +153,8 @@ Trois scénarios pré-configurés sont jouables en direct (boutons cliquables `S
 
 ### B.8 Prototypes IA opérationnels et chiffrés (Critère #8)
 
-- **IA #1 Vision :** `ai_vision/notebooks/optimize_yolov8n_dfire.ipynb`, `ai_vision/evaluate_prototype.py` et `ai_vision/rpi_robot_node.py` (résultats D-Fire et CPU documentés ci-dessus).
-- **IA #2 Mouvement :** `ai_movement/generate_dataset.py` + `ai_movement/train_decision_tree.py` (`Accuracy = 98,42 %`, `F1-macro = 0,9841`, `Recall sécurité = 96,50 %`).
+- **IA #1 Vision :** `notebooks/optimize_yolov8n_dfire.ipynb`, `ai_vision/evaluate_prototype.py` et `ai_vision/rpi_robot_node.py` (résultats D-Fire et CPU documentés ci-dessus).
+- **IA #2 Mouvement :** `notebooks/movement_decision_tree.ipynb`, `ai_movement/generate_dataset.py` et `ai_movement/train_decision_tree.py` (`Accuracy = 98,42 %`, `F1-macro = 0,9841`, `Recall sécurité = 96,50 %`).
 
 ---
 

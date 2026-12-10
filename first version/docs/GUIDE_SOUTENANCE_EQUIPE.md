@@ -72,7 +72,7 @@
     > Dans le **scénario 2** (fumée sans flamme), le MQ-2 dépasse 54 %, la vision détecte `smoke` (`~0.74`), la température reste modérée et `flame_ir == 0` → le robot approche puis passe en `STOP_ALERT`. Dans le **scénario 3** (feu critique), `flame_ir` passe à `1`, la température grimpe et YOLOv8n détecte `fire` (`0.82`) → le robot déclenche `RETREAT_SAFE` tout en maintenant l'alarme.
 
 12. **« Comment est organisé le travail et le dépôt Git dans l'équipe ? »**
-    > Le dépôt est structuré par pôles (`ai_vision/`, `ai_movement/`, `simulation/`, `hardware/`, `docs/`, `data/`) avec une répartition claire des responsabilités entre les 6 membres de Depthinkers (matrice RACI dans le cahier des charges) et un historique de commits par fonctionnalité.
+    > Le dépôt est structuré par pôles (`notebooks/`, `ai_vision/`, `ai_movement/`, `simulation/`, `hardware/`, `docs/`, `data/`) avec une répartition claire des responsabilités entre les 6 membres de Depthinkers (matrice RACI dans le cahier des charges) et un historique de commits par fonctionnalité.
 
 ---
 
@@ -85,4 +85,4 @@
    - Cliquer `S2 : Fumée` : montrer la montée MQ-2, la boîte `SMOKE` dans le HUD caméra YOLOv8n, le compteur `10/10` et le passage en `STOP_ALERT` + alarme.
    - Cliquer `S3 : Feu` : montrer `FLAMME IR : DÉTECTÉE`, `FIRE 0.82` et le recul `RETREAT_SAFE`.
    - Bonus direct : cliquer **`+ Upload Photo (U)`** (ou **`Cam Tel (L)`** via DroidCam) pour analyser une vraie photo/scène filmée en direct devant l'encadrant !
-4. **(4:15 – 5:00) Notebooks & Git** : Montrer `ai_vision/notebooks/optimize_yolov8n_dfire.ipynb`, le montage complémentaire `simulation/wokwi/`, et `git log --oneline` + répartition de l'équipe.
+4. **(4:15 – 5:00) Notebooks & Git** : Montrer `notebooks/optimize_yolov8n_dfire.ipynb` et `notebooks/movement_decision_tree.ipynb`, le montage complémentaire `simulation/wokwi/`, et `git log --oneline` + répartition de l'équipe.
