@@ -40,6 +40,7 @@ Depuis la racine `F:\ESPRIT\cycle 2\robotique\depthinkers-smoke-robot\` :
 .\.venv\Scripts\python.exe "second version\simulation\benchmark_physics_ab.py"
 .\.venv\Scripts\python.exe "second version\docs\generate_diagrams_v2.py"
 .\.venv\Scripts\python.exe "second version\docs\build_deliverables_v2.py"
+.\.venv\Scripts\python.exe "second version\docs\build_comparison_doc.py"
 ```
 
 ---
@@ -49,4 +50,5 @@ Depuis la racine `F:\ESPRIT\cycle 2\robotique\depthinkers-smoke-robot\` :
 - `physics/physical_laws.py` : implémentation autonome des 5 lois physiques
 - `notebooks/movement_decision_tree_v2_physics.ipynb` : notebook complet exécuté (EDA, v1 vs v2, parité `100 %`, benchmark A/B) + `notebooks/optimize_yolov8n_dfire.ipynb`
 - `docs/Dossier_Physique_V2_Depthinkers.md` / `.docx` / `.pdf` : dossier technique complet v2
+- `docs/Comparaison_V1_vs_V2_Optimisations_Depthinkers.md` / `.docx` / `.pdf` : document dédié comparant `first version/` vs `second version/` et tout ce qui a été optimisé
 - `docs/Presentation_V2_Physique_Depthinkers.pptx` : présentation 10 slides prête pour soutenance

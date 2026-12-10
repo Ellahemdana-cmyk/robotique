@@ -73,3 +73,10 @@ Script reproductible : `second version/simulation/benchmark_physics_ab.py` (`dat
 | **S2 : Fumée (Fick 2D + YOLOv8n)** | `25` | `MQ2=54,7 %`, `gradC=44,6 %/m`, YOLO `10/10` | `STOP_ALERT` | [sim_v2_s2_fick_smoke.png](figures/sim_v2_s2_fick_smoke.png) |
 | **S3 : Feu (Stefan-B. + Laplace)** | `6` | `q_rad=1,19 kW/m²`, `c(T)=364,2 m/s (biais 0 cm)`, `Tmax=29,7 °C` | `RETREAT_SAFE` | [sim_v2_s3_stefan_fire.png](figures/sim_v2_s3_stefan_fire.png) |
 | **S4 : Foyer Caché (Fick `grad C`)** | `46` | `MQ2=53,3 %`, `gradC=38,5 %/m`, feu vu YOLO, `0` choc | `STOP_ALERT` | [sim_v2_s4_hidden_gradient.png](figures/sim_v2_s4_hidden_gradient.png) |
+
+---
+
+## 5. Document comparatif dédié V1 vs V2 (`Optimisations`)
+
+Pour une matrice détaillée poste par poste entre `first version/` et `second version/` (gains IA #2, compacité embarquée, preuve A/B des 5 lois physiques, scénarios `S1`–`S4` et non-régression), consulter le document comparatif dédié :
+- [Comparaison_V1_vs_V2_Optimisations_Depthinkers.md](Comparaison_V1_vs_V2_Optimisations_Depthinkers.md) | [Comparaison_V1_vs_V2_Optimisations_Depthinkers.pdf](Comparaison_V1_vs_V2_Optimisations_Depthinkers.pdf) | [Comparaison_V1_vs_V2_Optimisations_Depthinkers.docx](Comparaison_V1_vs_V2_Optimisations_Depthinkers.docx)
