@@ -444,14 +444,14 @@ class RobotSimulator:
         omega = 0.0
 
         if self.manual_mode and keys is not None:
-            if keys[pygame.K_UP]:
+            if keys[pygame.K_UP] or keys[pygame.K_KP8] or keys[pygame.K_8]:
                 speed = 2.6
-            elif keys[pygame.K_DOWN]:
+            elif keys[pygame.K_DOWN] or keys[pygame.K_KP2] or keys[pygame.K_2]:
                 speed = -2.0
-            if keys[pygame.K_LEFT]:
-                omega = -0.06
-            elif keys[pygame.K_RIGHT]:
-                omega = 0.06
+            if keys[pygame.K_LEFT] or keys[pygame.K_KP4] or keys[pygame.K_4]:
+                omega = -0.075
+            elif keys[pygame.K_RIGHT] or keys[pygame.K_KP6] or keys[pygame.K_6]:
+                omega = 0.075
         else:
             act = tel["final_action"]
             if act == "PATROL_FORWARD":
@@ -521,7 +521,7 @@ class RobotSimulator:
             f"DEPTHINKERS — {self.scenario_name}", True, (241, 245, 249)
         )
         self.screen.blit(title_surf, (18, 16))
-        mode_tag = "MANUEL (Flèches)" if self.manual_mode else "AUTONOME (Arbre de Décision)"
+        mode_tag = "MANUEL (8/2/4/6 ou Flèches)" if self.manual_mode else "AUTONOME (Arbre de Décision)"
         mode_col = (250, 204, 21) if self.manual_mode else (52, 211, 153)
         mode_surf = self.font_h2.render(mode_tag, True, mode_col)
         self.screen.blit(mode_surf, (ARENA_RECT.right - mode_surf.get_width(), 20))
@@ -758,9 +758,9 @@ class RobotSimulator:
         y += 31
 
         controls = [
-            "Clavier : [1/2/3] ou [&/é/\"] Scénarios | [M] Manuel | [Espace] Pause",
-            "Souris : [Clic G] Placer Fumée | [Clic D] Activer/Couper Feu",
-            "Autres : [Y] Inférence YOLOv8n live | [R] Reset | [S] Capture PNG",
+            "Piloter : [8] Avancer  [2] Reculer  [4] Gauche  [6] Droite (ou Flèches)",
+            "Scénarios : Clic S1/S2/S3 ou [F1/F2/F3] | [M] Repasser en Auto",
+            "Souris : [Clic G] Fumée | [Clic D] Feu | [Y] YOLO live | [S] Capture",
         ]
         for line in controls:
             self.screen.blit(self.font_small.render(line, True, (148, 163, 184)), (x0, y))
@@ -781,13 +781,28 @@ class RobotSimulator:
                     running = False
                 elif event.type == pygame.KEYDOWN:
                     ch = event.unicode.lower() if event.unicode else ""
+                    drive_keys = (
+                        pygame.K_UP,
+                        pygame.K_DOWN,
+                        pygame.K_LEFT,
+                        pygame.K_RIGHT,
+                        pygame.K_KP8,
+                        pygame.K_KP2,
+                        pygame.K_KP4,
+                        pygame.K_KP6,
+                        pygame.K_8,
+                        pygame.K_4,
+                        pygame.K_6,
+                    )
                     if event.key == pygame.K_ESCAPE or ch == "q":
                         running = False
-                    elif event.key in (pygame.K_1, pygame.K_KP1, pygame.K_F1) or ch in ("1", "&"):
+                    elif event.key in drive_keys or ch in ("8", "4", "6"):
+                        self.manual_mode = True
+                    elif event.key in (pygame.K_F1,) or (not self.manual_mode and (event.key in (pygame.K_1, pygame.K_KP1) or ch in ("1", "&"))):
                         self.load_scenario(1)
-                    elif event.key in (pygame.K_2, pygame.K_KP2, pygame.K_F2) or ch in ("2", "é"):
+                    elif event.key in (pygame.K_F2,) or (not self.manual_mode and (event.key == pygame.K_2 or ch in ("2", "é"))):
                         self.load_scenario(2)
-                    elif event.key in (pygame.K_3, pygame.K_KP3, pygame.K_F3) or ch in ("3", '"'):
+                    elif event.key in (pygame.K_F3,) or (not self.manual_mode and (event.key in (pygame.K_3, pygame.K_KP3) or ch in ("3", '"'))):
                         self.load_scenario(3)
                     elif event.key == pygame.K_m or ch == "m":
                         self.manual_mode = not self.manual_mode
