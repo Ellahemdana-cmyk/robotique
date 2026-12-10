@@ -1,0 +1,859 @@
+"""Simulateur robotique 2D interactif (Pygame) — Groupe Depthinkers.
+
+Intègre en temps réel :
+- Environnement 2D (entrepôt avec cloisons, porte et obstacles)
+- Capteurs simulés : 3× HC-SR04 (raycasting), MQ-2 (diffusion 2D), Flamme IR
+  (ligne de vue), DHT22 (température) et Caméra (cône FOV 60°)
+- Vrai modèle IA #1 : YOLOv8n (`ai_vision/weights/best.pt`) + lissage 5/10 frames
+- Vrai modèle IA #2 : Arbre de Décision (`ai_movement/models/movement_tree.joblib`)
+  + couche `SafetyOverride`
+- 3 scénarios préconfigurés (touches 1, 2, 3) + mode CLI `--record-scenarios`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import sys
+from collections import deque
+from pathlib import Path
+
+# Note : si --record-scenarios est passé, on force le driver vidéo/audio headless avant import pygame
+if "--record-scenarios" in sys.argv:
+    os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+    os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+
+import cv2
+import joblib
+import numpy as np
+import pygame
+from ultralytics import YOLO
+
+ROOT = Path(__file__).resolve().parents[1]
+VISION_PT = ROOT / "ai_vision" / "weights" / "best.pt"
+SAMPLES_DIR = ROOT / "ai_vision" / "samples"
+TREE_JOBLIB = ROOT / "ai_movement" / "models" / "movement_tree.joblib"
+FIGURES_DIR = ROOT / "docs" / "figures"
+LOG_JSON = ROOT / "data" / "simulation_scenarios_log.json"
+
+WIN_W, WIN_H = 1280, 760
+ARENA_RECT = pygame.Rect(16, 56, 814, 688)
+HUD_RECT = pygame.Rect(844, 16, 420, 728)
+
+CM_PER_PX = 0.65
+MAX_SONAR_CM = 300.0
+YOLO_THRESHOLDS = {"smoke": 0.30, "fire": 0.35}
+
+ACTION_COLORS = {
+    "PATROL_FORWARD": (34, 197, 94),
+    "TURN_LEFT": (56, 189, 248),
+    "TURN_RIGHT": (14, 165, 233),
+    "APPROACH_SMOKE": (245, 158, 11),
+    "STOP_ALERT": (239, 68, 68),
+    "RETREAT_SAFE": (190, 18, 60),
+}
+
+ACTION_LABELS_FR = {
+    "PATROL_FORWARD": "PATROUILLE (Voie libre)",
+    "TURN_LEFT": "ROTATION GAUCHE (Évitement)",
+    "TURN_RIGHT": "ROTATION DROITE (Évitement)",
+    "APPROACH_SMOKE": "APPROCHE FUMÉE (Vérification)",
+    "STOP_ALERT": "ARRÊT + ALERTE CONFIRMÉE",
+    "RETREAT_SAFE": "RECUL SÉCURITÉ (Feu critique !)",
+}
+
+
+def build_warehouse_obstacles() -> list[pygame.Rect]:
+    """Obstacles internes fixes de la pièce/entrepôt."""
+    ax, ay, aw, ah = ARENA_RECT
+    return [
+        # Cloison partielle haute (laisse passage à gauche et porte au centre-droit)
+        pygame.Rect(ax + 185, ay + 145, 22, 195),
+        # Rayonnage haut-droit
+        pygame.Rect(ax + 515, ay + 110, 150, 44),
+        # Îlot central bas-gauche
+        pygame.Rect(ax + 125, ay + 470, 130, 54),
+        # Pilier bas-droit
+        pygame.Rect(ax + 540, ay + 440, 74, 120),
+    ]
+
+
+def point_hits_wall(x: float, y: float, obstacles: list[pygame.Rect]) -> bool:
+    """Vérifie si (x, y) est hors de l'arène ou dans un obstacle."""
+    if not ARENA_RECT.inflate(-6, -6).collidepoint(x, y):
+        return True
+    for obs in obstacles:
+        if obs.collidepoint(x, y):
+            return True
+    return False
+
+
+def segment_blocked(
+    p1: tuple[float, float], p2: tuple[float, float], obstacles: list[pygame.Rect], steps: int = 24
+) -> bool:
+    """Teste si un obstacle coupe la ligne de vue entre p1 et p2."""
+    x1, y1 = p1
+    x2, y2 = p2
+    for i in range(1, steps):
+        t = i / steps
+        px = x1 + (x2 - x1) * t
+        py = y1 + (y2 - y1) * t
+        for obs in obstacles:
+            if obs.collidepoint(px, py):
+                return True
+    return False
+
+
+def cast_sonar_ray(
+    origin_x: float,
+    origin_y: float,
+    angle_rad: float,
+    obstacles: list[pygame.Rect],
+    max_cm: float = MAX_SONAR_CM,
+) -> tuple[float, tuple[float, float]]:
+    """Raycasting HC-SR04 retournant (distance_cm, point_impact_px)."""
+    max_px = max_cm / CM_PER_PX
+    step_px = 3.0
+    dx = math.cos(angle_rad)
+    dy = math.sin(angle_rad)
+    dist_px = 14.0
+    while dist_px < max_px:
+        px = origin_x + dx * dist_px
+        py = origin_y + dy * dist_px
+        if point_hits_wall(px, py, obstacles):
+            return min(max_cm, round(dist_px * CM_PER_PX, 1)), (px, py)
+        dist_px += step_px
+    end_x = origin_x + dx * max_px
+    end_y = origin_y + dy * max_px
+    return max_cm, (end_x, end_y)
+
+
+class YoloVisionBridge:
+    """Connecte le simulateur 2D au vrai modèle YOLOv8n entraîné sur D-Fire."""
+
+    def __init__(self) -> None:
+        self.model = YOLO(str(VISION_PT), task="detect")
+        self.samples = {
+            "clear": cv2.imread(str(SAMPLES_DIR / "no_fire.jpg")),
+            "smoke": cv2.imread(str(SAMPLES_DIR / "smoke.jpg")),
+            "fire": cv2.imread(str(SAMPLES_DIR / "fire_and_smoke.jpg")),
+        }
+        self._cache: dict[str, dict] = {}
+        # Warm-up PyTorch avant chronométrage puis pré-inférence sur chaque scène
+        _ = self.model.predict(self.samples["clear"], imgsz=640, conf=0.30, verbose=False)
+        for key in ("clear", "smoke", "fire"):
+            self.run_inference(key, force=True)
+
+    def run_inference(self, scene_key: str, force: bool = False) -> dict:
+        """Exécute YOLOv8n (ou retourne le cache) et retourne l'image annotée + confiances."""
+        if not force and scene_key in self._cache:
+            return self._cache[scene_key]
+
+        img_bgr = self.samples[scene_key].copy()
+        min_conf = min(YOLO_THRESHOLDS.values())
+        t0 = os.times()[4]
+        import time
+
+        t_start = time.perf_counter()
+        res = self.model.predict(img_bgr, imgsz=640, conf=min_conf, verbose=False)[0]
+        latency_ms = (time.perf_counter() - t_start) * 1000.0
+        _ = t0
+
+        smoke_conf = 0.0
+        fire_conf = 0.0
+        best_score = -1.0
+        best_ox = 0.0
+        w = img_bgr.shape[1]
+
+        if res.boxes is not None and len(res.boxes) > 0:
+            for xyxy, conf, cls_id in zip(
+                res.boxes.xyxy.tolist(),
+                res.boxes.conf.tolist(),
+                res.boxes.cls.int().tolist(),
+            ):
+                label = str(self.model.names.get(cls_id, cls_id)).lower()
+                if conf < YOLO_THRESHOLDS.get(label, 0.50):
+                    continue
+                x1, y1, x2, y2 = [int(round(v)) for v in xyxy]
+                color = (190, 190, 190) if label == "smoke" else (40, 60, 240)
+                cv2.rectangle(img_bgr, (x1, y1), (x2, y2), color, 4)
+                cv2.putText(
+                    img_bgr,
+                    f"{label.upper()} {conf:.2f}",
+                    (x1, max(y1 - 8, 22)),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.85,
+                    color,
+                    2,
+                )
+                cx = 0.5 * (x1 + x2)
+                ox = float(np.clip((cx / max(w, 1) - 0.5) * 2.0, -1.0, 1.0))
+                if label == "smoke":
+                    smoke_conf = max(smoke_conf, float(conf))
+                elif label == "fire":
+                    fire_conf = max(fire_conf, float(conf))
+                prio = float(conf) + (0.25 if label == "fire" else 0.0)
+                if prio > best_score:
+                    best_score = prio
+                    best_ox = ox
+
+        thumb_bgr = cv2.resize(img_bgr, (388, 178), interpolation=cv2.INTER_AREA)
+        thumb_rgb = cv2.cvtColor(thumb_bgr, cv2.COLOR_BGR2RGB)
+        surf = pygame.image.frombuffer(thumb_rgb.tobytes(), (388, 178), "RGB").copy()
+
+        data = {
+            "scene_key": scene_key,
+            "surface": surf,
+            "smoke_conf": round(smoke_conf, 3),
+            "fire_conf": round(fire_conf, 3),
+            "offset_x": round(best_ox, 3),
+            "latency_ms": round(latency_ms, 1),
+        }
+        self._cache[scene_key] = data
+        return data
+
+
+class RobotSimulator:
+    """Moteur complet de simulation 2D + capteurs + double IA."""
+
+    def __init__(self, headless: bool = False) -> None:
+        pygame.init()
+        pygame.display.set_caption("Depthinkers — Simulateur Robot Détecteur de Fumée (YOLOv8n + Arbre de Décision)")
+        self.screen = pygame.display.set_mode((WIN_W, WIN_H))
+        self.clock = pygame.time.Clock()
+        self.headless = headless
+
+        self.font_title = pygame.font.SysFont("segoeui", 17, bold=True)
+        self.font_h2 = pygame.font.SysFont("segoeui", 14, bold=True)
+        self.font_body = pygame.font.SysFont("segoeui", 13)
+        self.font_small = pygame.font.SysFont("segoeui", 11)
+        self.font_mono = pygame.font.SysFont("consolas", 12, bold=True)
+
+        self.obstacles = build_warehouse_obstacles()
+        self.yolo_bridge = YoloVisionBridge()
+        tree_bundle = joblib.load(TREE_JOBLIB)
+        self.tree_model = tree_bundle["model"] if isinstance(tree_bundle, dict) else tree_bundle
+
+        self.manual_mode = False
+        self.paused = False
+        self.scenario_id = 1
+        self.tick_count = 0
+        self.load_scenario(1)
+
+    def load_scenario(self, scenario_id: int) -> None:
+        """Initialise l'un des 3 scénarios démonstratifs."""
+        self.scenario_id = scenario_id
+        self.tick_count = 0
+        self.trail: deque[tuple[float, float]] = deque(maxlen=180)
+        self.vision_history: deque[bool] = deque(maxlen=10)
+        self.override_reason = ""
+        self.last_action = "PATROL_FORWARD"
+        self.turn_commit_frames = 0
+        self.turn_commit_dir = "TURN_LEFT"
+
+        ax, ay, _, _ = ARENA_RECT
+        if scenario_id == 1:
+            # Scénario 1 : Patrouille & évitement d'obstacles (aucune fumée)
+            self.robot_x = ax + 310.0
+            self.robot_y = ay + 255.0
+            self.robot_angle = -0.22
+            self.smoke_source: tuple[float, float] | None = None
+            self.smoke_radius = 0.0
+            self.fire_source: tuple[float, float] | None = None
+            self.scenario_name = "Scénario 1 : Patrouille & Évitement"
+        elif scenario_id == 2:
+            # Scénario 2 : Diffusion de fumée -> MQ-2 + YOLOv8n -> STOP_ALERT
+            self.robot_x = ax + 245.0
+            self.robot_y = ay + 345.0
+            self.robot_angle = -0.05
+            self.smoke_source = (ax + 455.0, ay + 330.0)
+            self.smoke_radius = 235.0
+            self.fire_source = None
+            self.scenario_name = "Scénario 2 : Fumée + YOLOv8n -> Alerte"
+        else:
+            # Scénario 3 : Départ de feu critique (Flamme IR + Fumée + YOLO Fire) -> RETREAT_SAFE
+            self.robot_x = ax + 370.0
+            self.robot_y = ay + 335.0
+            self.robot_angle = 0.0
+            self.smoke_source = (ax + 485.0, ay + 335.0)
+            self.smoke_radius = 250.0
+            self.fire_source = (ax + 485.0, ay + 335.0)
+            self.scenario_name = "Scénario 3 : Feu Critique -> Recul Sécurité"
+
+        self.telemetry = self.sense_environment()
+
+    def sense_environment(self) -> dict:
+        """Calcule toutes les lectures capteurs + inférence YOLOv8n + Arbre de Décision."""
+        # 1. 3× HC-SR04 raycasting
+        d_front, pt_front = cast_sonar_ray(self.robot_x, self.robot_y, self.robot_angle, self.obstacles)
+        d_left, pt_left = cast_sonar_ray(
+            self.robot_x, self.robot_y, self.robot_angle - math.radians(42), self.obstacles
+        )
+        d_right, pt_right = cast_sonar_ray(
+            self.robot_x, self.robot_y, self.robot_angle + math.radians(42), self.obstacles
+        )
+
+        # 2. Capteur gaz/fumée MQ-2 (diffusion gaussienne)
+        mq2_pct = 12.0 + 1.5 * math.sin(self.tick_count * 0.08)
+        if self.smoke_source is not None:
+            sx, sy = self.smoke_source
+            dist_s = math.hypot(self.robot_x - sx, self.robot_y - sy)
+            # Atténuation si cloison entre robot et foyer
+            atten = 0.55 if segment_blocked((self.robot_x, self.robot_y), (sx, sy), self.obstacles) else 1.0
+            plume = 82.0 * math.exp(-((dist_s / max(self.smoke_radius * 0.68, 1.0)) ** 2)) * atten
+            mq2_pct = max(mq2_pct, 14.0 + plume)
+        mq2_pct = float(np.clip(mq2_pct, 0.0, 99.0))
+        mq2_adc = int(round((mq2_pct / 100.0) * 1023.0))
+
+        # 3. Capteur Flamme IR + Température DHT22
+        flame_ir = 0
+        temp_c = 23.5 + 0.4 * math.sin(self.tick_count * 0.05)
+        if self.smoke_source is not None:
+            dist_s = math.hypot(self.robot_x - self.smoke_source[0], self.robot_y - self.smoke_source[1])
+            temp_c += 10.0 * math.exp(-((dist_s / 180.0) ** 2))
+
+        if self.fire_source is not None:
+            fx, fy = self.fire_source
+            dist_f = math.hypot(self.robot_x - fx, self.robot_y - fy)
+            if not segment_blocked((self.robot_x, self.robot_y), (fx, fy), self.obstacles):
+                if dist_f <= 215.0:
+                    flame_ir = 1
+                temp_c += 66.0 * math.exp(-((dist_f / 165.0) ** 2))
+        temp_c = float(np.clip(temp_c, 18.0, 96.0))
+
+        # 4. Caméra embarquée -> quelle scène entre dans le cône FOV (±34°, portée 290 px) ?
+        scene_key = "clear"
+        cam_offset_x = 0.0
+
+        def in_camera_cone(target: tuple[float, float] | None, max_range_px: float = 295.0) -> tuple[bool, float]:
+            if target is None:
+                return False, 0.0
+            tx, ty = target
+            dist = math.hypot(tx - self.robot_x, ty - self.robot_y)
+            if dist > max_range_px:
+                return False, 0.0
+            if segment_blocked((self.robot_x, self.robot_y), target, self.obstacles):
+                return False, 0.0
+            ang = math.atan2(ty - self.robot_y, tx - self.robot_x)
+            diff = (ang - self.robot_angle + math.pi) % (2 * math.pi) - math.pi
+            if abs(diff) <= math.radians(36):
+                return True, float(np.clip(diff / math.radians(36), -1.0, 1.0))
+            return False, 0.0
+
+        see_fire, ox_fire = in_camera_cone(self.fire_source, 275.0)
+        see_smoke, ox_smoke = in_camera_cone(self.smoke_source, 295.0)
+        if see_fire:
+            scene_key = "fire"
+            cam_offset_x = ox_fire
+        elif see_smoke:
+            scene_key = "smoke"
+            cam_offset_x = ox_smoke
+
+        yolo_out = self.yolo_bridge.run_inference(scene_key)
+        yolo_smoke = yolo_out["smoke_conf"]
+        yolo_fire = yolo_out["fire_conf"]
+        yolo_ox = cam_offset_x if scene_key != "clear" else 0.0
+
+        self.vision_history.append(
+            (yolo_smoke >= YOLO_THRESHOLDS["smoke"]) or (yolo_fire >= YOLO_THRESHOLDS["fire"])
+        )
+        yolo_confirmed = sum(self.vision_history) >= 5
+
+        # 5. Prédiction Arbre de Décision (9 features exactes)
+        x_vec = np.array(
+            [[d_front, d_left, d_right, mq2_pct, flame_ir, temp_c, yolo_smoke, yolo_fire, yolo_ox]],
+            dtype=float,
+        )
+        tree_action = str(self.tree_model.predict(x_vec)[0])
+
+        # 6. Couche SafetyOverride (cohérente avec rpi_robot_node.py)
+        dist_fire_cm = (
+            math.hypot(self.robot_x - self.fire_source[0], self.robot_y - self.fire_source[1]) * CM_PER_PX
+            if self.fire_source is not None
+            else 999.0
+        )
+        final_action = tree_action
+        override_reason = ""
+        if flame_ir == 1 and min(d_front, dist_fire_cm) < 85.0:
+            final_action = "RETREAT_SAFE"
+            if tree_action != "RETREAT_SAFE":
+                override_reason = "SafetyOverride: flamme IR proche (<85 cm)"
+        elif temp_c >= 55.0:
+            final_action = "RETREAT_SAFE"
+            if tree_action != "RETREAT_SAFE":
+                override_reason = "SafetyOverride: T >= 55 °C"
+        elif d_front < 24.0 and final_action in {"PATROL_FORWARD", "APPROACH_SMOKE"}:
+            final_action = "TURN_LEFT" if d_left >= d_right else "TURN_RIGHT"
+            override_reason = "SafetyOverride: collision imminente"
+
+        # Hystérésis légère sur rotation d'évitement pour un mouvement naturel
+        if self.turn_commit_frames > 0 and final_action in {"TURN_LEFT", "TURN_RIGHT"}:
+            final_action = self.turn_commit_dir
+            self.turn_commit_frames -= 1
+        elif final_action in {"TURN_LEFT", "TURN_RIGHT"}:
+            self.turn_commit_dir = final_action
+            self.turn_commit_frames = 10
+
+        alarm_active = (
+            (mq2_pct >= 54.0)
+            or (flame_ir == 1)
+            or yolo_confirmed
+            or (final_action in {"STOP_ALERT", "RETREAT_SAFE"})
+        )
+
+        self.override_reason = override_reason
+        self.last_action = final_action
+
+        return {
+            "dist_front_cm": d_front,
+            "dist_left_cm": d_left,
+            "dist_right_cm": d_right,
+            "sonar_pts": (pt_left, pt_front, pt_right),
+            "mq2_smoke_pct": round(mq2_pct, 1),
+            "mq2_adc": mq2_adc,
+            "flame_ir": flame_ir,
+            "temp_c": round(temp_c, 1),
+            "scene_key": scene_key,
+            "yolo_surface": yolo_out["surface"],
+            "yolo_smoke_conf": yolo_smoke,
+            "yolo_fire_conf": yolo_fire,
+            "yolo_offset_x": round(yolo_ox, 2),
+            "yolo_latency_ms": yolo_out["latency_ms"],
+            "yolo_hits": sum(self.vision_history),
+            "yolo_window": len(self.vision_history),
+            "yolo_confirmed": yolo_confirmed,
+            "tree_action": tree_action,
+            "final_action": final_action,
+            "override_reason": override_reason,
+            "alarm_active": alarm_active,
+        }
+
+    def step_physics(self, keys: pygame.key.ScancodeWrapper | None = None) -> None:
+        """Avance le robot d'un pas selon l'Arbre de Décision (ou clavier si manuel)."""
+        if self.paused:
+            return
+
+        self.tick_count += 1
+        tel = self.sense_environment()
+        self.telemetry = tel
+
+        speed = 0.0
+        omega = 0.0
+
+        if self.manual_mode and keys is not None:
+            if keys[pygame.K_UP]:
+                speed = 2.6
+            elif keys[pygame.K_DOWN]:
+                speed = -2.0
+            if keys[pygame.K_LEFT]:
+                omega = -0.06
+            elif keys[pygame.K_RIGHT]:
+                omega = 0.06
+        else:
+            act = tel["final_action"]
+            if act == "PATROL_FORWARD":
+                speed = 2.2
+                # Légère dérive d'exploration pour parcourir toute la pièce
+                omega = 0.008 * math.sin(self.tick_count * 0.03)
+            elif act == "TURN_LEFT":
+                speed = 0.35
+                omega = -0.075
+            elif act == "TURN_RIGHT":
+                speed = 0.35
+                omega = 0.075
+            elif act == "APPROACH_SMOKE":
+                speed = 1.55
+                omega = 0.05 * tel["yolo_offset_x"]
+            elif act == "STOP_ALERT":
+                speed = 0.0
+                omega = 0.0
+            elif act == "RETREAT_SAFE":
+                # Recul sécurisé en restant à distance du foyer
+                dist_f = (
+                    math.hypot(self.robot_x - self.fire_source[0], self.robot_y - self.fire_source[1])
+                    if self.fire_source
+                    else 999.0
+                )
+                if dist_f < 165.0:
+                    speed = -1.9
+                    omega = 0.015
+                else:
+                    speed = 0.0
+                    omega = 0.0
+
+        self.robot_angle = (self.robot_angle + omega) % (2 * math.pi)
+        nx = self.robot_x + math.cos(self.robot_angle) * speed
+        ny = self.robot_y + math.sin(self.robot_angle) * speed
+
+        # Collision sécurité (rayon châssis = 15 px)
+        margin_hit = False
+        for a in np.linspace(0, 2 * math.pi, 8, endpoint=False):
+            if point_hits_wall(nx + 15 * math.cos(a), ny + 15 * math.sin(a), self.obstacles):
+                margin_hit = True
+                break
+        if not margin_hit:
+            self.robot_x, self.robot_y = nx, ny
+        else:
+            # Petite rotation pour débloquer contre un mur si marche arrière/avant touche
+            self.robot_angle += 0.14 if tel["dist_left_cm"] >= tel["dist_right_cm"] else -0.14
+
+        if self.tick_count % 3 == 0:
+            self.trail.append((self.robot_x, self.robot_y))
+
+        self.telemetry = self.sense_environment()
+
+    def draw_arena(self) -> None:
+        """Dessine la scène 2D : local, fumée, feu, capteurs, cône caméra et robot."""
+        # Fond général
+        self.screen.fill((11, 18, 32))
+
+        # Barre titre haute
+        title_surf = self.font_title.render(
+            f"DEPTHINKERS — {self.scenario_name}", True, (241, 245, 249)
+        )
+        self.screen.blit(title_surf, (18, 16))
+        mode_tag = "MANUEL (Flèches)" if self.manual_mode else "AUTONOME (Arbre de Décision)"
+        mode_col = (250, 204, 21) if self.manual_mode else (52, 211, 153)
+        mode_surf = self.font_h2.render(mode_tag, True, mode_col)
+        self.screen.blit(mode_surf, (ARENA_RECT.right - mode_surf.get_width(), 20))
+
+        # Sol arène avec grille métrique
+        pygame.draw.rect(self.screen, (20, 30, 48), ARENA_RECT, border_radius=8)
+        for gx in range(ARENA_RECT.left + 40, ARENA_RECT.right, 45):
+            pygame.draw.line(self.screen, (29, 42, 66), (gx, ARENA_RECT.top), (gx, ARENA_RECT.bottom), 1)
+        for gy in range(ARENA_RECT.top + 40, ARENA_RECT.bottom, 45):
+            pygame.draw.line(self.screen, (29, 42, 66), (ARENA_RECT.left, gy), (ARENA_RECT.right, gy), 1)
+        pygame.draw.rect(self.screen, (71, 85, 105), ARENA_RECT, width=3, border_radius=8)
+
+        # Champ de diffusion fumée 2D (couches alpha)
+        if self.smoke_source is not None:
+            sx, sy = int(self.smoke_source[0]), int(self.smoke_source[1])
+            smoke_layer = pygame.Surface((ARENA_RECT.width, ARENA_RECT.height), pygame.SRCALPHA)
+            lx, ly = sx - ARENA_RECT.left, sy - ARENA_RECT.top
+            for frac, alpha in [(1.0, 34), (0.76, 56), (0.52, 85), (0.30, 120)]:
+                r = int(self.smoke_radius * frac)
+                pygame.draw.circle(smoke_layer, (148, 163, 184, alpha), (lx, ly), r)
+            self.screen.blit(smoke_layer, ARENA_RECT.topleft)
+            lbl = self.font_small.render("SOURCE FUMÉE (MQ-2)", True, (226, 232, 240))
+            self.screen.blit(lbl, (sx - lbl.get_width() // 2, sy - 26))
+
+        # Source de flamme active
+        if self.fire_source is not None:
+            fx, fy = int(self.fire_source[0]), int(self.fire_source[1])
+            pulse = 4 * math.sin(self.tick_count * 0.25)
+            fire_layer = pygame.Surface((ARENA_RECT.width, ARENA_RECT.height), pygame.SRCALPHA)
+            lx, ly = fx - ARENA_RECT.left, fy - ARENA_RECT.top
+            pygame.draw.circle(fire_layer, (239, 68, 68, 70), (lx, ly), int(85 + pulse))
+            pygame.draw.circle(fire_layer, (249, 115, 22, 175), (lx, ly), int(26 + pulse * 0.5))
+            pygame.draw.circle(fire_layer, (253, 224, 71, 235), (lx, ly), 13)
+            self.screen.blit(fire_layer, ARENA_RECT.topleft)
+            flbl = self.font_small.render("FOYER FEU (IR)", True, (254, 202, 202))
+            self.screen.blit(flbl, (fx - flbl.get_width() // 2, fy + 28))
+
+        # Obstacles / cloisons
+        for obs in self.obstacles:
+            pygame.draw.rect(self.screen, (51, 65, 85), obs, border_radius=4)
+            pygame.draw.rect(self.screen, (100, 116, 139), obs, width=2, border_radius=4)
+
+        # Trajectoire du robot
+        if len(self.trail) >= 2:
+            pygame.draw.lines(
+                self.screen, (56, 189, 248), False, [(int(x), int(y)) for x, y in self.trail], 2
+            )
+
+        # Cône de vision caméra (60°)
+        cone_layer = pygame.Surface((ARENA_RECT.width, ARENA_RECT.height), pygame.SRCALPHA)
+        rx_l = self.robot_x - ARENA_RECT.left
+        ry_l = self.robot_y - ARENA_RECT.top
+        cone_pts = [(rx_l, ry_l)]
+        for ang_deg in range(-32, 33, 4):
+            a = self.robot_angle + math.radians(ang_deg)
+            cone_pts.append((rx_l + math.cos(a) * 260, ry_l + math.sin(a) * 260))
+        cone_col = (248, 113, 113, 45) if self.telemetry["scene_key"] != "clear" else (56, 189, 248, 32)
+        pygame.draw.polygon(cone_layer, cone_col, cone_pts)
+        self.screen.blit(cone_layer, ARENA_RECT.topleft)
+
+        # 3 Faisceaux ultrasons HC-SR04
+        pt_left, pt_front, pt_right = self.telemetry["sonar_pts"]
+        for pt, d_cm in [
+            (pt_left, self.telemetry["dist_left_cm"]),
+            (pt_front, self.telemetry["dist_front_cm"]),
+            (pt_right, self.telemetry["dist_right_cm"]),
+        ]:
+            beam_col = (248, 113, 113) if d_cm < 35.0 else (16, 185, 129)
+            pygame.draw.line(
+                self.screen, beam_col, (int(self.robot_x), int(self.robot_y)), (int(pt[0]), int(pt[1])), 2
+            )
+            pygame.draw.circle(self.screen, beam_col, (int(pt[0]), int(pt[1])), 4)
+
+        # Châssis du robot différentiel
+        rx, ry = int(self.robot_x), int(self.robot_y)
+        act_col = ACTION_COLORS.get(self.telemetry["final_action"], (56, 189, 248))
+        pygame.draw.circle(self.screen, (30, 41, 59), (rx, ry), 18)
+        pygame.draw.circle(self.screen, act_col, (rx, ry), 18, 3)
+
+        # Flèche directionnelle avant + indicateur LED alerte
+        fx = rx + math.cos(self.robot_angle) * 22
+        fy = ry + math.sin(self.robot_angle) * 22
+        pygame.draw.line(self.screen, (248, 250, 252), (rx, ry), (int(fx), int(fy)), 4)
+        led_col = (239, 68, 68) if self.telemetry["alarm_active"] else (34, 197, 94)
+        pygame.draw.circle(self.screen, led_col, (rx, ry), 6)
+
+    def _draw_bar(self, x: int, y: int, w: int, h: int, frac: float, color: tuple[int, int, int], thresh_frac: float | None = None) -> None:
+        pygame.draw.rect(self.screen, (30, 41, 59), (x, y, w, h), border_radius=4)
+        fill_w = max(0, min(w, int(round(w * frac))))
+        if fill_w > 0:
+            pygame.draw.rect(self.screen, color, (x, y, fill_w, h), border_radius=4)
+        if thresh_frac is not None:
+            tx = x + int(round(w * thresh_frac))
+            pygame.draw.line(self.screen, (248, 250, 252), (tx, y - 2), (tx, y + h + 2), 2)
+
+    def draw_hud(self) -> None:
+        """Dessine le tableau de bord télémétrie, caméra YOLOv8n et Arbre de Décision."""
+        pygame.draw.rect(self.screen, (15, 23, 42), HUD_RECT, border_radius=10)
+        pygame.draw.rect(self.screen, (51, 65, 85), HUD_RECT, width=2, border_radius=10)
+
+        x0 = HUD_RECT.left + 16
+        y = HUD_RECT.top + 14
+        tel = self.telemetry
+
+        # 1. Caméra Raspberry Pi + YOLOv8n
+        hdr = self.font_h2.render(
+            f"CAMÉRA RPi — YOLOv8n ({tel['yolo_latency_ms']:.1f} ms)", True, (56, 189, 248)
+        )
+        self.screen.blit(hdr, (x0, y))
+        y += 24
+        self.screen.blit(tel["yolo_surface"], (x0, y))
+        pygame.draw.rect(self.screen, (71, 85, 105), (x0, y, 388, 178), 2)
+        y += 186
+
+        vis_line = (
+            f"Smoke: {tel['yolo_smoke_conf']:.2f} | Fire: {tel['yolo_fire_conf']:.2f} "
+            f"| Lissage: {tel['yolo_hits']}/{tel['yolo_window']}"
+        )
+        vis_col = (248, 113, 113) if tel["yolo_confirmed"] else (203, 213, 225)
+        self.screen.blit(self.font_mono.render(vis_line, True, vis_col), (x0, y))
+        y += 24
+
+        # 2. Capteurs embarqués
+        pygame.draw.line(self.screen, (51, 65, 85), (x0, y), (HUD_RECT.right - 16, y), 1)
+        y += 8
+        self.screen.blit(self.font_h2.render("CAPTEURS EMBARQUÉS (ESP8266 / Arduino)", True, (56, 189, 248)), (x0, y))
+        y += 24
+
+        # MQ-2
+        mq_col = (239, 68, 68) if tel["mq2_smoke_pct"] >= 54.0 else (245, 158, 11) if tel["mq2_smoke_pct"] >= 25.0 else (34, 197, 94)
+        self.screen.blit(
+            self.font_body.render(f"MQ-2 Fumée : {tel['mq2_smoke_pct']:.1f}%  (ADC {tel['mq2_adc']}/1023 | seuil 54%)", True, (241, 245, 249)),
+            (x0, y),
+        )
+        y += 19
+        self._draw_bar(x0, y, 388, 12, tel["mq2_smoke_pct"] / 100.0, mq_col, thresh_frac=0.54)
+        y += 20
+
+        # DHT22
+        t_col = (239, 68, 68) if tel["temp_c"] >= 55.0 else (245, 158, 11) if tel["temp_c"] >= 38.0 else (56, 189, 248)
+        self.screen.blit(
+            self.font_body.render(f"Température DHT22 : {tel['temp_c']:.1f} °C  (critique >= 55 °C)", True, (241, 245, 249)),
+            (x0, y),
+        )
+        y += 19
+        self._draw_bar(x0, y, 388, 12, (tel["temp_c"] - 15.0) / 85.0, t_col, thresh_frac=(55.0 - 15.0) / 85.0)
+        y += 22
+
+        # Flamme IR + Ultrasons
+        ir_txt = "FLAMME IR : DÉTECTÉE !" if tel["flame_ir"] else "FLAMME IR : Aucune (OK)"
+        ir_col = (248, 113, 113) if tel["flame_ir"] else (74, 222, 128)
+        self.screen.blit(self.font_h2.render(ir_txt, True, ir_col), (x0, y))
+        y += 22
+
+        sonar_txt = f"HC-SR04 (cm)  |  G: {tel['dist_left_cm']:5.1f}  |  Av: {tel['dist_front_cm']:5.1f}  |  D: {tel['dist_right_cm']:5.1f}"
+        self.screen.blit(self.font_mono.render(sonar_txt, True, (226, 232, 240)), (x0, y))
+        y += 24
+
+        # 3. Décision Arbre de Décision + Safety
+        pygame.draw.line(self.screen, (51, 65, 85), (x0, y), (HUD_RECT.right - 16, y), 1)
+        y += 8
+        self.screen.blit(self.font_h2.render("IA #2 : ARBRE DE DÉCISION (MOUVEMENT)", True, (56, 189, 248)), (x0, y))
+        y += 24
+
+        act = tel["final_action"]
+        badge_col = ACTION_COLORS.get(act, (100, 116, 139))
+        badge_rect = pygame.Rect(x0, y, 388, 46)
+        pygame.draw.rect(self.screen, badge_col, badge_rect, border_radius=8)
+        act_title = self.font_h2.render(act, True, (15, 23, 42))
+        act_sub = self.font_small.render(ACTION_LABELS_FR.get(act, ""), True, (15, 23, 42))
+        self.screen.blit(act_title, (x0 + 12, y + 5))
+        self.screen.blit(act_sub, (x0 + 12, y + 25))
+        y += 54
+
+        if tel["override_reason"]:
+            self.screen.blit(self.font_small.render(tel["override_reason"], True, (251, 191, 36)), (x0, y))
+        else:
+            self.screen.blit(
+                self.font_small.render(f"Modèle brut : {tel['tree_action']} (9 variables capteurs+YOLO)", True, (148, 163, 184)),
+                (x0, y),
+            )
+        y += 20
+
+        # Statut Alarme Buzzer / LED / Wi-Fi
+        alarm_rect = pygame.Rect(x0, y, 388, 30)
+        if tel["alarm_active"]:
+            pygame.draw.rect(self.screen, (153, 27, 27), alarm_rect, border_radius=6)
+            al_txt = "ALERTE ACTIVE : Buzzer ON | LED Rouge | Wi-Fi /data"
+            al_col = (254, 226, 226)
+        else:
+            pygame.draw.rect(self.screen, (20, 83, 45), alarm_rect, border_radius=6)
+            al_txt = "ÉTAT NOMINAL : Buzzer OFF | LED Verte | Surveillance"
+            al_col = (220, 252, 231)
+        self.screen.blit(self.font_small.render(al_txt, True, al_col), (x0 + 10, y + 7))
+        y += 40
+
+        # 4. Commandes démo
+        pygame.draw.line(self.screen, (51, 65, 85), (x0, y), (HUD_RECT.right - 16, y), 1)
+        y += 8
+        controls = [
+            "Commandes Démo Encadrant :",
+            "  [1] Scénario Patrouille   [2] Scénario Fumée   [3] Scénario Feu",
+            "  [Clic G] Déplacer/Créer Fumée   [Clic D] Activer/Couper Feu",
+            "  [M] Manuel/Auto   [Y] Inférence YOLOv8n live   [Espace] Pause",
+            "  [R] Réinitialiser scénario   [S] Capture écran PNG",
+        ]
+        for idx, line in enumerate(controls):
+            col = (226, 232, 240) if idx == 0 else (148, 163, 184)
+            fnt = self.font_small if idx > 0 else self.font_body
+            self.screen.blit(fnt.render(line, True, col), (x0, y))
+            y += 17
+
+    def render(self) -> None:
+        self.draw_arena()
+        self.draw_hud()
+        if not self.headless:
+            pygame.display.flip()
+
+    def run_interactive(self) -> None:
+        """Boucle interactive temps réel."""
+        running = True
+        while running:
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    running = False
+                elif event.type == pygame.KEYDOWN:
+                    if event.key in (pygame.K_ESCAPE, pygame.K_q):
+                        running = False
+                    elif event.key == pygame.K_1:
+                        self.load_scenario(1)
+                    elif event.key == pygame.K_2:
+                        self.load_scenario(2)
+                    elif event.key == pygame.K_3:
+                        self.load_scenario(3)
+                    elif event.key == pygame.K_m:
+                        self.manual_mode = not self.manual_mode
+                    elif event.key == pygame.K_SPACE:
+                        self.paused = not self.paused
+                    elif event.key == pygame.K_r:
+                        self.load_scenario(self.scenario_id)
+                    elif event.key == pygame.K_y:
+                        self.yolo_bridge.run_inference(self.telemetry["scene_key"], force=True)
+                    elif event.key == pygame.K_s:
+                        FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+                        out = FIGURES_DIR / f"sim_capture_s{self.scenario_id}.png"
+                        pygame.image.save(self.screen, str(out))
+                        print(f"Capture enregistrée : {out}")
+                elif event.type == pygame.MOUSEBUTTONDOWN and ARENA_RECT.collidepoint(event.pos):
+                    if event.button == 1:
+                        self.smoke_source = (float(event.pos[0]), float(event.pos[1]))
+                        self.smoke_radius = 235.0
+                    elif event.button == 3:
+                        if self.fire_source is None:
+                            self.fire_source = (float(event.pos[0]), float(event.pos[1]))
+                            if self.smoke_source is None:
+                                self.smoke_source = self.fire_source
+                                self.smoke_radius = 240.0
+                        else:
+                            self.fire_source = None
+
+            self.step_physics(pygame.key.get_pressed())
+            self.render()
+            self.clock.tick(35)
+
+        pygame.quit()
+
+    def record_scenarios(self) -> None:
+        """Exécute et capture automatiquement les 3 scénarios pour validation & dossier."""
+        FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+        LOG_JSON.parent.mkdir(parents=True, exist_ok=True)
+
+        configs = [
+            (1, "sim_scenario1_patrol.png", 125, None),
+            (2, "sim_scenario2_smoke_alert.png", 220, lambda t: t["final_action"] == "STOP_ALERT" and t["yolo_confirmed"]),
+            (3, "sim_scenario3_fire_retreat.png", 120, lambda t: t["final_action"] == "RETREAT_SAFE" and t["yolo_confirmed"] and self.tick_count >= 12),
+        ]
+
+        logs: list[dict] = []
+        for sid, filename, max_steps, stop_cond in configs:
+            self.load_scenario(sid)
+            for _ in range(max_steps):
+                self.step_physics(None)
+                if stop_cond is not None and stop_cond(self.telemetry):
+                    break
+            self.render()
+            out_img = FIGURES_DIR / filename
+            pygame.image.save(self.screen, str(out_img))
+
+            t = self.telemetry
+            logs.append(
+                {
+                    "scenario_id": sid,
+                    "scenario_name": self.scenario_name,
+                    "steps_executed": self.tick_count,
+                    "screenshot": str(out_img.relative_to(ROOT)).replace("\\", "/"),
+                    "dist_front_cm": t["dist_front_cm"],
+                    "dist_left_cm": t["dist_left_cm"],
+                    "dist_right_cm": t["dist_right_cm"],
+                    "mq2_smoke_pct": t["mq2_smoke_pct"],
+                    "mq2_adc": t["mq2_adc"],
+                    "flame_ir": t["flame_ir"],
+                    "temp_c": t["temp_c"],
+                    "scene_key": t["scene_key"],
+                    "yolo_smoke_conf": t["yolo_smoke_conf"],
+                    "yolo_fire_conf": t["yolo_fire_conf"],
+                    "yolo_hits": f"{t['yolo_hits']}/{t['yolo_window']}",
+                    "yolo_confirmed": t["yolo_confirmed"],
+                    "tree_action": t["tree_action"],
+                    "final_action": t["final_action"],
+                    "alarm_active": t["alarm_active"],
+                }
+            )
+            print(
+                f"Scénario {sid} capturé ({self.tick_count} pas) -> {t['final_action']} | "
+                f"MQ2={t['mq2_smoke_pct']}% IR={t['flame_ir']} YOLO=({t['yolo_smoke_conf']}/{t['yolo_fire_conf']}) | {filename}"
+            )
+
+        LOG_JSON.write_text(json.dumps(logs, indent=2, ensure_ascii=False), encoding="utf-8")
+        pygame.quit()
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Simulateur 2D Robot Depthinkers")
+    parser.add_argument(
+        "--record-scenarios",
+        action="store_true",
+        help="Exécute les 3 scénarios en mode headless et génère les captures + JSON.",
+    )
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
+    sim = RobotSimulator(headless=args.record_scenarios)
+    if args.record_scenarios:
+        sim.record_scenarios()
+    else:
+        sim.run_interactive()
+
+
+if __name__ == "__main__":
+    main()

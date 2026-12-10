@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "author": "Groupe Depthinkers - ESPRIT G2 4IA4",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-arduino-uno", "id": "uno", "top": 120, "left": 80, "attrs": {} },
+    { "type": "wokwi-gas-sensor", "id": "mq2", "top": -60, "left": -40, "attrs": {} },
+    { "type": "wokwi-hc-sr04", "id": "ultrason", "top": -90, "left": 210, "attrs": {} },
+    { "type": "wokwi-slide-switch", "id": "flame_ir_sim", "top": -30, "left": 430, "attrs": {} },
+    { "type": "wokwi-led", "id": "led_alert", "top": 120, "left": 440, "attrs": { "color": "red" } },
+    { "type": "wokwi-led", "id": "led_ok", "top": 120, "left": 510, "attrs": { "color": "green" } },
+    { "type": "wokwi-resistor", "id": "r1", "top": 215, "left": 430, "attrs": { "value": "220" } },
+    { "type": "wokwi-resistor", "id": "r2", "top": 215, "left": 500, "attrs": { "value": "220" } },
+    { "type": "wokwi-buzzer", "id": "buzzer", "top": 270, "left": 445, "attrs": { "volume": "0.8" } }
+  ],
+  "connections": [
+    [ "mq2:VCC", "uno:5V", "red", [ "v0" ] ],
+    [ "mq2:GND", "uno:GND.1", "black", [ "v0" ] ],
+    [ "mq2:AO", "uno:A0", "orange", [ "v0" ] ],
+    [ "mq2:DO", "uno:3", "yellow", [ "v0" ] ],
+    [ "ultrason:VCC", "uno:5V", "red", [ "v0" ] ],
+    [ "ultrason:GND", "uno:GND.1", "black", [ "v0" ] ],
+    [ "ultrason:TRIG", "uno:9", "blue", [ "v0" ] ],
+    [ "ultrason:ECHO", "uno:10", "cyan", [ "v0" ] ],
+    [ "flame_ir_sim:1", "uno:GND.2", "black", [ "v0" ] ],
+    [ "flame_ir_sim:2", "uno:2", "purple", [ "v0" ] ],
+    [ "flame_ir_sim:3", "uno:5V", "red", [ "v0" ] ],
+    [ "uno:8", "r1:1", "red", [ "v0" ] ],
+    [ "r1:2", "led_alert:A", "red", [ "v0" ] ],
+    [ "led_alert:C", "uno:GND.2", "black", [ "v0" ] ],
+    [ "uno:7", "r2:1", "green", [ "v0" ] ],
+    [ "r2:2", "led_ok:A", "green", [ "v0" ] ],
+    [ "led_ok:C", "uno:GND.2", "black", [ "v0" ] ],
+    [ "uno:6", "buzzer:2", "magenta", [ "v0" ] ],
+    [ "buzzer:1", "uno:GND.3", "black", [ "v0" ] ]
+  ],
+  "dependencies": {}
+}
