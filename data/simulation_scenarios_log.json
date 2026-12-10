@@ -48,7 +48,7 @@
     "screenshot": "docs/figures/sim_scenario3_fire_retreat.png",
     "dist_front_cm": 300.0,
     "dist_left_cm": 221.7,
-    "dist_right_cm": 289.9,
+    "dist_right_cm": 266.5,
     "mq2_smoke_pct": 56.6,
     "mq2_adc": 579,
     "flame_ir": 1,

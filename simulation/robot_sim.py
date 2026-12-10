@@ -13,6 +13,8 @@ Intègre en temps réel :
 from __future__ import annotations
 
 import argparse
+import ctypes
+from ctypes import wintypes
 import json
 import math
 import os
@@ -39,9 +41,9 @@ TREE_JOBLIB = ROOT / "ai_movement" / "models" / "movement_tree.joblib"
 FIGURES_DIR = ROOT / "docs" / "figures"
 LOG_JSON = ROOT / "data" / "simulation_scenarios_log.json"
 
-WIN_W, WIN_H = 1280, 760
-ARENA_RECT = pygame.Rect(16, 56, 814, 688)
-HUD_RECT = pygame.Rect(844, 16, 420, 728)
+WIN_W, WIN_H = 1280, 720
+ARENA_RECT = pygame.Rect(16, 48, 814, 660)
+HUD_RECT = pygame.Rect(844, 12, 420, 696)
 
 CM_PER_PX = 0.65
 MAX_SONAR_CM = 300.0
@@ -131,7 +133,57 @@ def cast_sonar_ray(
     return max_cm, (end_x, end_y)
 
 
-def _letterbox_thumb(img_bgr: np.ndarray, target_w: int = 388, target_h: int = 178) -> pygame.Surface:
+class OPENFILENAMEW(ctypes.Structure):
+    """Structure Win32 native pour la boîte de dialogue Ouvrir un fichier."""
+
+    _fields_ = [
+        ("lStructSize", wintypes.DWORD),
+        ("hwndOwner", wintypes.HWND),
+        ("hInstance", wintypes.HINSTANCE),
+        ("lpstrFilter", wintypes.LPCWSTR),
+        ("lpstrCustomFilter", wintypes.LPWSTR),
+        ("nMaxCustFilter", wintypes.DWORD),
+        ("nFilterIndex", wintypes.DWORD),
+        ("lpstrFile", wintypes.LPWSTR),
+        ("nMaxFile", wintypes.DWORD),
+        ("lpstrFileTitle", wintypes.LPWSTR),
+        ("nMaxFileTitle", wintypes.DWORD),
+        ("lpstrInitialDir", wintypes.LPCWSTR),
+        ("lpstrTitle", wintypes.LPCWSTR),
+        ("Flags", wintypes.DWORD),
+        ("nFileOffset", wintypes.WORD),
+        ("nFileExtension", wintypes.WORD),
+        ("lpstrDefExt", wintypes.LPCWSTR),
+        ("lCustData", ctypes.c_void_p),
+        ("lpfnHook", ctypes.c_void_p),
+        ("lpTemplateName", wintypes.LPCWSTR),
+        ("pvReserved", ctypes.c_void_p),
+        ("dwReserved", wintypes.DWORD),
+        ("FlagsEx", wintypes.DWORD),
+    ]
+
+
+def _open_windows_image_dialog(hwnd: int = 0) -> str:
+    """Ouvre la fenêtre Windows de sélection d'image sans dépendre de Tcl/Tk."""
+    buf = ctypes.create_unicode_buffer(4096)
+    ofn = OPENFILENAMEW()
+    ofn.lStructSize = ctypes.sizeof(OPENFILENAMEW)
+    ofn.hwndOwner = hwnd or 0
+    ofn.lpstrFilter = (
+        "Images (*.jpg;*.jpeg;*.png;*.bmp;*.webp)\0*.jpg;*.jpeg;*.png;*.bmp;*.webp\0"
+        "Tous les fichiers (*.*)\0*.*\0\0"
+    )
+    ofn.lpstrFile = ctypes.cast(buf, wintypes.LPWSTR)
+    ofn.nMaxFile = len(buf)
+    ofn.lpstrTitle = "Choisir une photo à analyser par YOLOv8n (Depthinkers)"
+    # OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR
+    ofn.Flags = 0x00001000 | 0x00000800 | 0x00000008
+    if ctypes.windll.comdlg32.GetOpenFileNameW(ctypes.byref(ofn)):
+        return buf.value
+    return ""
+
+
+def _letterbox_thumb(img_bgr: np.ndarray, target_w: int = 388, target_h: int = 150) -> pygame.Surface:
     """Redimensionne une image en conservant son ratio (fond sombre sans déformation)."""
     h, w = img_bgr.shape[:2]
     scale = min(target_w / max(w, 1), target_h / max(h, 1))
@@ -226,7 +278,7 @@ class YoloVisionBridge:
         else:
             verdict_text = "SAIN (Aucun danger)"
 
-        surf = _letterbox_thumb(annotated, 388, 178)
+        surf = _letterbox_thumb(annotated, 388, 150)
         return {
             "scene_key": scene_key,
             "source_name": source_name,
@@ -304,25 +356,14 @@ class RobotSimulator:
         return res
 
     def upload_custom_photo(self) -> None:
-        """Ouvre le sélecteur de fichier Windows pour analyser une photo en direct."""
-        import tkinter as tk
-        from tkinter import filedialog
-
-        root = tk.Tk()
-        root.withdraw()
-        root.attributes("-topmost", True)
+        """Ouvre le sélecteur de fichier natif Windows pour analyser une photo en direct."""
+        hwnd = 0
         try:
-            chosen = filedialog.askopenfilename(
-                parent=root,
-                title="Choisir une photo à analyser par YOLOv8n (Depthinkers)",
-                filetypes=[
-                    ("Images", "*.jpg *.jpeg *.png *.bmp *.webp"),
-                    ("Tous les fichiers", "*.*"),
-                ],
-            )
-        finally:
-            root.destroy()
+            hwnd = int(pygame.display.get_wm_info().get("window", 0) or 0)
+        except Exception:
+            hwnd = 0
 
+        chosen = _open_windows_image_dialog(hwnd)
         if chosen:
             try:
                 self.analyze_image_file(chosen)
@@ -621,11 +662,11 @@ class RobotSimulator:
         title_surf = self.font_title.render(
             f"DEPTHINKERS — {self.scenario_name}", True, (241, 245, 249)
         )
-        self.screen.blit(title_surf, (18, 16))
+        self.screen.blit(title_surf, (18, 12))
         mode_tag = "MANUEL (8/2/4/6 ou Flèches)" if self.manual_mode else "AUTONOME (Arbre de Décision)"
         mode_col = (250, 204, 21) if self.manual_mode else (52, 211, 153)
         mode_surf = self.font_h2.render(mode_tag, True, mode_col)
-        self.screen.blit(mode_surf, (ARENA_RECT.right - mode_surf.get_width(), 20))
+        self.screen.blit(mode_surf, (ARENA_RECT.right - mode_surf.get_width(), 15))
 
         # Sol arène avec grille métrique
         pygame.draw.rect(self.screen, (20, 30, 48), ARENA_RECT, border_radius=8)
@@ -724,8 +765,17 @@ class RobotSimulator:
         pygame.draw.rect(self.screen, (51, 65, 85), HUD_RECT, width=2, border_radius=10)
 
         x0 = HUD_RECT.left + 16
-        y = HUD_RECT.top + 14
+        y = HUD_RECT.top + 10
         tel = self.telemetry
+        self.ui_buttons = []
+
+        def _draw_btn(rect: pygame.Rect, label: str, bg: tuple[int, int, int], border: tuple[int, int, int], txt_col: tuple[int, int, int], action_fn, bold: bool = False) -> None:
+            pygame.draw.rect(self.screen, bg, rect, border_radius=6)
+            pygame.draw.rect(self.screen, border, rect, width=1, border_radius=6)
+            fnt = self.font_body if bold else self.font_small
+            lbl = fnt.render(label, True, txt_col)
+            self.screen.blit(lbl, (rect.centerx - lbl.get_width() // 2, rect.centery - lbl.get_height() // 2))
+            self.ui_buttons.append((rect, action_fn))
 
         # 1. Caméra Raspberry Pi + YOLOv8n (ou photo importée)
         if self.custom_image_result is not None:
@@ -741,10 +791,10 @@ class RobotSimulator:
             hdr_txt = f"CAMÉRA RPi — YOLOv8n ({tel['yolo_latency_ms']:.1f} ms)"
         hdr = self.font_h2.render(hdr_txt, True, hdr_col)
         self.screen.blit(hdr, (x0, y))
-        y += 24
+        y += 21
         self.screen.blit(tel["yolo_surface"], (x0, y))
-        pygame.draw.rect(self.screen, (71, 85, 105), (x0, y, 388, 178), 2)
-        y += 186
+        pygame.draw.rect(self.screen, (71, 85, 105), (x0, y, 388, 150), 2)
+        y += 154
 
         vis_line = (
             f"Smoke: {tel['yolo_smoke_conf']:.2f} | Fire: {tel['yolo_fire_conf']:.2f} "
@@ -752,13 +802,35 @@ class RobotSimulator:
         )
         vis_col = (248, 113, 113) if tel["yolo_confirmed"] else (203, 213, 225)
         self.screen.blit(self.font_mono.render(vis_line, True, vis_col), (x0, y))
-        y += 24
+        y += 19
+
+        # Barre proéminente Upload Photo juste sous la caméra
+        _draw_btn(
+            pygame.Rect(x0, y, 246, 28),
+            "+ Upload Photo (U)",
+            bg=(2, 132, 199),
+            border=(125, 211, 252),
+            txt_col=(255, 255, 255),
+            action_fn=self.upload_custom_photo,
+            bold=True,
+        )
+        cam_active = self.custom_image_result is not None
+        _draw_btn(
+            pygame.Rect(x0 + 254, y, 134, 28),
+            "Cam 2D (C)",
+            bg=(245, 158, 11) if cam_active else (30, 41, 59),
+            border=(253, 224, 71) if cam_active else (71, 85, 105),
+            txt_col=(15, 23, 42) if cam_active else (148, 163, 184),
+            action_fn=self.clear_custom_photo,
+            bold=cam_active,
+        )
+        y += 34
 
         # 2. Capteurs embarqués
         pygame.draw.line(self.screen, (51, 65, 85), (x0, y), (HUD_RECT.right - 16, y), 1)
-        y += 8
+        y += 6
         self.screen.blit(self.font_h2.render("CAPTEURS EMBARQUÉS (ESP8266 / Arduino)", True, (56, 189, 248)), (x0, y))
-        y += 24
+        y += 20
 
         # MQ-2
         mq_col = (239, 68, 68) if tel["mq2_smoke_pct"] >= 54.0 else (245, 158, 11) if tel["mq2_smoke_pct"] >= 25.0 else (34, 197, 94)
@@ -766,9 +838,9 @@ class RobotSimulator:
             self.font_body.render(f"MQ-2 Fumée : {tel['mq2_smoke_pct']:.1f}%  (ADC {tel['mq2_adc']}/1023 | seuil 54%)", True, (241, 245, 249)),
             (x0, y),
         )
-        y += 19
-        self._draw_bar(x0, y, 388, 12, tel["mq2_smoke_pct"] / 100.0, mq_col, thresh_frac=0.54)
-        y += 20
+        y += 17
+        self._draw_bar(x0, y, 388, 11, tel["mq2_smoke_pct"] / 100.0, mq_col, thresh_frac=0.54)
+        y += 17
 
         # DHT22
         t_col = (239, 68, 68) if tel["temp_c"] >= 55.0 else (245, 158, 11) if tel["temp_c"] >= 38.0 else (56, 189, 248)
@@ -776,35 +848,35 @@ class RobotSimulator:
             self.font_body.render(f"Température DHT22 : {tel['temp_c']:.1f} °C  (critique >= 55 °C)", True, (241, 245, 249)),
             (x0, y),
         )
+        y += 17
+        self._draw_bar(x0, y, 388, 11, (tel["temp_c"] - 15.0) / 85.0, t_col, thresh_frac=(55.0 - 15.0) / 85.0)
         y += 19
-        self._draw_bar(x0, y, 388, 12, (tel["temp_c"] - 15.0) / 85.0, t_col, thresh_frac=(55.0 - 15.0) / 85.0)
-        y += 22
 
         # Flamme IR + Ultrasons
         ir_txt = "FLAMME IR : DÉTECTÉE !" if tel["flame_ir"] else "FLAMME IR : Aucune (OK)"
         ir_col = (248, 113, 113) if tel["flame_ir"] else (74, 222, 128)
         self.screen.blit(self.font_h2.render(ir_txt, True, ir_col), (x0, y))
-        y += 22
+        y += 20
 
         sonar_txt = f"HC-SR04 (cm)  |  G: {tel['dist_left_cm']:5.1f}  |  Av: {tel['dist_front_cm']:5.1f}  |  D: {tel['dist_right_cm']:5.1f}"
         self.screen.blit(self.font_mono.render(sonar_txt, True, (226, 232, 240)), (x0, y))
-        y += 24
+        y += 21
 
         # 3. Décision Arbre de Décision + Safety
         pygame.draw.line(self.screen, (51, 65, 85), (x0, y), (HUD_RECT.right - 16, y), 1)
-        y += 8
+        y += 6
         self.screen.blit(self.font_h2.render("IA #2 : ARBRE DE DÉCISION (MOUVEMENT)", True, (56, 189, 248)), (x0, y))
-        y += 24
+        y += 21
 
         act = tel["final_action"]
         badge_col = ACTION_COLORS.get(act, (100, 116, 139))
-        badge_rect = pygame.Rect(x0, y, 388, 46)
+        badge_rect = pygame.Rect(x0, y, 388, 42)
         pygame.draw.rect(self.screen, badge_col, badge_rect, border_radius=8)
         act_title = self.font_h2.render(act, True, (15, 23, 42))
         act_sub = self.font_small.render(ACTION_LABELS_FR.get(act, ""), True, (15, 23, 42))
-        self.screen.blit(act_title, (x0 + 12, y + 5))
-        self.screen.blit(act_sub, (x0 + 12, y + 25))
-        y += 54
+        self.screen.blit(act_title, (x0 + 12, y + 4))
+        self.screen.blit(act_sub, (x0 + 12, y + 23))
+        y += 48
 
         if tel["override_reason"]:
             self.screen.blit(self.font_small.render(tel["override_reason"], True, (251, 191, 36)), (x0, y))
@@ -813,10 +885,10 @@ class RobotSimulator:
                 self.font_small.render(f"Modèle brut : {tel['tree_action']} (9 variables capteurs+YOLO)", True, (148, 163, 184)),
                 (x0, y),
             )
-        y += 20
+        y += 18
 
         # Statut Alarme Buzzer / LED / Wi-Fi
-        alarm_rect = pygame.Rect(x0, y, 388, 30)
+        alarm_rect = pygame.Rect(x0, y, 388, 26)
         if tel["alarm_active"]:
             pygame.draw.rect(self.screen, (153, 27, 27), alarm_rect, border_radius=6)
             al_txt = "ALERTE ACTIVE : Buzzer ON | LED Rouge | Wi-Fi /data"
@@ -825,62 +897,58 @@ class RobotSimulator:
             pygame.draw.rect(self.screen, (20, 83, 45), alarm_rect, border_radius=6)
             al_txt = "ÉTAT NOMINAL : Buzzer OFF | LED Verte | Surveillance"
             al_col = (220, 252, 231)
-        self.screen.blit(self.font_small.render(al_txt, True, al_col), (x0 + 10, y + 7))
-        y += 38
+        self.screen.blit(self.font_small.render(al_txt, True, al_col), (x0 + 10, y + 5))
+        y += 32
 
-        # 4. Boutons cliquables & commandes démo
+        # 4. Boutons scénarios & contrôles
         pygame.draw.line(self.screen, (51, 65, 85), (x0, y), (HUD_RECT.right - 16, y), 1)
-        y += 7
+        y += 6
         self.screen.blit(self.font_body.render("Scénarios & Contrôles (Cliquer ou Clavier) :", True, (226, 232, 240)), (x0, y))
-        y += 20
+        y += 19
 
-        self.ui_buttons = []
         btn_w, gap = 124, 8
-
-        def _draw_btn(rect: pygame.Rect, label: str, active: bool, active_col: tuple[int, int, int], action_fn) -> None:
-            bg = active_col if active else (30, 41, 59)
-            border = (248, 250, 252) if active else (71, 85, 105)
-            txt_col = (15, 23, 42) if active else (226, 232, 240)
-            pygame.draw.rect(self.screen, bg, rect, border_radius=6)
-            pygame.draw.rect(self.screen, border, rect, width=1, border_radius=6)
-            lbl = self.font_small.render(label, True, txt_col)
-            self.screen.blit(lbl, (rect.centerx - lbl.get_width() // 2, rect.centery - lbl.get_height() // 2))
-            self.ui_buttons.append((rect, action_fn))
-
         row1_defs = [
             ("S1 : Patrouille", self.scenario_id == 1, (34, 197, 94), lambda: self.load_scenario(1)),
             ("S2 : Fumée", self.scenario_id == 2, (245, 158, 11), lambda: self.load_scenario(2)),
             ("S3 : Feu", self.scenario_id == 3, (239, 68, 68), lambda: self.load_scenario(3)),
         ]
         for idx, (lbl, act_flag, acol, fn) in enumerate(row1_defs):
-            r = pygame.Rect(x0 + idx * (btn_w + gap), y, btn_w, 28)
-            _draw_btn(r, lbl, act_flag, acol, fn)
-        y += 34
-
-        btn_w2, gap2 = 92, 6
-        photo_lbl = "Cam 2D (C)" if self.custom_image_result is not None else "Photo (U)"
-        photo_col = (245, 158, 11) if self.custom_image_result is not None else (56, 189, 248)
-        photo_fn = self.clear_custom_photo if self.custom_image_result is not None else self.upload_custom_photo
+            r = pygame.Rect(x0 + idx * (btn_w + gap), y, btn_w, 27)
+            _draw_btn(
+                r,
+                lbl,
+                bg=acol if act_flag else (30, 41, 59),
+                border=(248, 250, 252) if act_flag else (71, 85, 105),
+                txt_col=(15, 23, 42) if act_flag else (226, 232, 240),
+                action_fn=fn,
+            )
+        y += 33
 
         row2_defs = [
-            (photo_lbl, self.custom_image_result is not None, photo_col, photo_fn),
             ("Reset (R)", False, (56, 189, 248), lambda: self.load_scenario(self.scenario_id)),
             ("Play" if self.paused else "Pause", self.paused, (250, 204, 21), lambda: setattr(self, "paused", not self.paused)),
-            ("Manuel" if self.manual_mode else "Auto", self.manual_mode, (56, 189, 248), lambda: setattr(self, "manual_mode", not self.manual_mode)),
+            ("Mode: Manuel" if self.manual_mode else "Mode: Auto", self.manual_mode, (56, 189, 248), lambda: setattr(self, "manual_mode", not self.manual_mode)),
         ]
         for idx, (lbl, act_flag, acol, fn) in enumerate(row2_defs):
-            r = pygame.Rect(x0 + idx * (btn_w2 + gap2), y, btn_w2, 25)
-            _draw_btn(r, lbl, act_flag, acol, fn)
+            r = pygame.Rect(x0 + idx * (btn_w + gap), y, btn_w, 25)
+            _draw_btn(
+                r,
+                lbl,
+                bg=acol if act_flag else (30, 41, 59),
+                border=(248, 250, 252) if act_flag else (71, 85, 105),
+                txt_col=(15, 23, 42) if act_flag else (226, 232, 240),
+                action_fn=fn,
+            )
         y += 31
 
         controls = [
             "Piloter : [8] Avancer  [2] Reculer  [4] Gauche  [6] Droite (ou Flèches)",
-            "Photo : [U] Importer image | [C] Retour Cam 2D | [M] Auto/Manuel",
-            "Scénarios : Clic S1/S2/S3 ou [F1-F3] | Souris : G=Fumée, D=Feu",
+            "Photo : Clic '+ Upload Photo' ou glisser-déposer une image ici",
+            "Souris : [Clic G] Fumée | [Clic D] Feu | [Y] YOLO live | [S] Capture",
         ]
         for line in controls:
             self.screen.blit(self.font_small.render(line, True, (148, 163, 184)), (x0, y))
-            y += 16
+            y += 15
 
     def render(self) -> None:
         self.draw_arena()
@@ -931,12 +999,18 @@ class RobotSimulator:
                     elif event.key == pygame.K_c or ch == "c":
                         self.clear_custom_photo()
                     elif event.key == pygame.K_y or ch == "y":
-                        self.yolo_bridge.run_inference(self.telemetry["scene_key"], force=True)
+                        if self.telemetry["scene_key"] in self.yolo_bridge.samples:
+                            self.yolo_bridge.run_inference(self.telemetry["scene_key"], force=True)
                     elif event.key == pygame.K_s or ch == "s":
                         FIGURES_DIR.mkdir(parents=True, exist_ok=True)
                         out = FIGURES_DIR / f"sim_capture_s{self.scenario_id}.png"
                         pygame.image.save(self.screen, str(out))
                         print(f"Capture enregistrée : {out}")
+                elif event.type == pygame.DROPFILE:
+                    try:
+                        self.analyze_image_file(event.file)
+                    except Exception as exc:
+                        print(f"Fichier déposé ignoré ({exc})")
                 elif event.type == pygame.MOUSEBUTTONDOWN:
                     if event.button == 1:
                         clicked_btn = False
