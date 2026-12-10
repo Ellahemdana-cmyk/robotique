@@ -19,9 +19,11 @@ import json
 import math
 import os
 import sys
+import threading
 import time
 from collections import deque
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 # Note : si --record-scenarios est passé, on force le driver vidéo/audio headless avant import pygame
 if "--record-scenarios" in sys.argv:
@@ -183,8 +185,54 @@ def _open_windows_image_dialog(hwnd: int = 0) -> str:
     return ""
 
 
-def _letterbox_thumb(img_bgr: np.ndarray, target_w: int = 388, target_h: int = 150) -> pygame.Surface:
-    """Redimensionne une image en conservant son ratio (fond sombre sans déformation)."""
+def _get_clipboard_text() -> str:
+    """Lit le presse-papiers texte Windows via Win32 sans Tcl/Tk."""
+    CF_UNICODETEXT = 13
+    user32 = ctypes.windll.user32
+    kernel32 = ctypes.windll.kernel32
+    if not user32.OpenClipboard(0):
+        return ""
+    try:
+        handle = user32.GetClipboardData(CF_UNICODETEXT)
+        if not handle:
+            return ""
+        kernel32.GlobalLock.restype = ctypes.c_void_p
+        ptr = kernel32.GlobalLock(handle)
+        if not ptr:
+            return ""
+        try:
+            return ctypes.wstring_at(ptr).strip()
+        finally:
+            kernel32.GlobalUnlock(handle)
+    except Exception:
+        return ""
+    finally:
+        user32.CloseClipboard()
+
+
+def normalize_camera_source(raw: str) -> str | int:
+    """Normalise une source caméra (index webcam, fichier vidéo, ou IP DroidCam/IP Webcam)."""
+    s = raw.strip()
+    if not s:
+        return 0
+    if s.isdigit():
+        return int(s)
+    if Path(s).exists():
+        return s
+    if "://" not in s:
+        s = f"http://{s}"
+    parts = urlsplit(s)
+    if parts.scheme in ("http", "https"):
+        netloc = parts.netloc
+        if netloc and ":" not in netloc:
+            netloc = f"{netloc}:4747"
+        path = parts.path if parts.path and parts.path != "/" else "/video"
+        return urlunsplit((parts.scheme, netloc, path, parts.query, ""))
+    return s
+
+
+def _letterbox_rgb(img_bgr: np.ndarray, target_w: int = 388, target_h: int = 150) -> np.ndarray:
+    """Redimensionne une image en conservant son ratio (retourne un tableau RGB)."""
     h, w = img_bgr.shape[:2]
     scale = min(target_w / max(w, 1), target_h / max(h, 1))
     nw = max(1, int(round(w * scale)))
@@ -195,9 +243,23 @@ def _letterbox_thumb(img_bgr: np.ndarray, target_w: int = 388, target_h: int = 1
     x_off = (target_w - nw) // 2
     y_off = (target_h - nh) // 2
     canvas[y_off : y_off + nh, x_off : x_off + nw] = resized
+    return cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB)
 
-    rgb = cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB)
-    return pygame.image.frombuffer(rgb.tobytes(), (target_w, target_h), "RGB").copy()
+
+def _rgb_to_surface(rgb: np.ndarray) -> pygame.Surface:
+    """Convertit un tableau RGB (H, W, 3) en Surface Pygame côté thread principal."""
+    h, w = rgb.shape[:2]
+    return pygame.image.frombuffer(rgb.tobytes(), (w, h), "RGB").copy()
+
+
+def _make_status_surface(msg: str, color: tuple[int, int, int] = (203, 213, 225), w: int = 388, h: int = 150) -> pygame.Surface:
+    """Crée une vignette d'attente ou d'erreur caméra."""
+    surf = pygame.Surface((w, h))
+    surf.fill((15, 23, 42))
+    fnt = pygame.font.SysFont("segoeui", 13, bold=True)
+    txt = fnt.render(msg[:48], True, color)
+    surf.blit(txt, (w // 2 - txt.get_width() // 2, h // 2 - txt.get_height() // 2))
+    return surf
 
 
 class YoloVisionBridge:
@@ -205,6 +267,7 @@ class YoloVisionBridge:
 
     def __init__(self) -> None:
         self.model = YOLO(str(VISION_PT), task="detect")
+        self._infer_lock = threading.Lock()
         self.samples = {
             "clear": cv2.imread(str(SAMPLES_DIR / "no_fire.jpg")),
             "smoke": cv2.imread(str(SAMPLES_DIR / "smoke.jpg")),
@@ -217,14 +280,19 @@ class YoloVisionBridge:
             self.run_inference(key, force=True)
 
     def infer_image_bgr(
-        self, img_bgr: np.ndarray, scene_key: str = "custom", source_name: str = ""
+        self,
+        img_bgr: np.ndarray,
+        scene_key: str = "custom",
+        source_name: str = "",
+        make_surface: bool = True,
     ) -> dict:
         """Exécute YOLOv8n sur une image BGR arbitraire et retourne le verdict complet."""
         annotated = img_bgr.copy()
         min_conf = min(YOLO_THRESHOLDS.values())
 
         t_start = time.perf_counter()
-        res = self.model.predict(annotated, imgsz=640, conf=min_conf, verbose=False)[0]
+        with self._infer_lock:
+            res = self.model.predict(annotated, imgsz=640, conf=min_conf, verbose=False)[0]
         latency_ms = (time.perf_counter() - t_start) * 1000.0
 
         smoke_conf = 0.0
@@ -278,10 +346,12 @@ class YoloVisionBridge:
         else:
             verdict_text = "SAIN (Aucun danger)"
 
-        surf = _letterbox_thumb(annotated, 388, 150)
+        thumb_rgb = _letterbox_rgb(annotated, 388, 150)
+        surf = _rgb_to_surface(thumb_rgb) if make_surface else None
         return {
             "scene_key": scene_key,
             "source_name": source_name,
+            "thumb_rgb": thumb_rgb,
             "surface": surf,
             "smoke_conf": round(smoke_conf, 3),
             "fire_conf": round(fire_conf, 3),
@@ -298,6 +368,107 @@ class YoloVisionBridge:
         data = self.infer_image_bgr(self.samples[scene_key], scene_key=scene_key)
         self._cache[scene_key] = data
         return data
+
+
+class LiveCameraWorker:
+    """Thread asynchrone lisant DroidCam / IP Webcam / Webcam et exécutant YOLOv8n."""
+
+    def __init__(self, bridge: YoloVisionBridge) -> None:
+        self.bridge = bridge
+        self._lock = threading.Lock()
+        self._stop_evt = threading.Event()
+        self._thread: threading.Thread | None = None
+        self.source: str | int = ""
+        self.source_label: str = ""
+        self._connected = False
+        self._error_msg = ""
+        self._latest_res: dict | None = None
+        self._seq = 0
+        self._cached_surf_seq = -1
+        self._cached_surf: pygame.Surface | None = None
+
+    def start(self, raw_source: str) -> None:
+        """Démarre la capture asynchrone sur l'URL/index fourni."""
+        self.stop()
+        self._stop_evt.clear()
+        src = normalize_camera_source(raw_source)
+        self.source = src
+        self.source_label = f"Webcam {src}" if isinstance(src, int) else Path(str(src)).name if Path(str(src)).exists() else str(src)
+        with self._lock:
+            self._connected = False
+            self._error_msg = ""
+            self._latest_res = None
+            self._seq = 0
+            self._cached_surf_seq = -1
+            self._cached_surf = None
+        self._thread = threading.Thread(target=self._run, args=(src,), daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        """Arrête proprement le thread de capture."""
+        self._stop_evt.set()
+        if self._thread is not None and self._thread.is_alive():
+            self._thread.join(timeout=2.5)
+        self._thread = None
+        with self._lock:
+            self._connected = False
+
+    def _run(self, src: str | int) -> None:
+        is_file = isinstance(src, str) and Path(src).exists()
+        cap = cv2.VideoCapture(src)
+        if not cap.isOpened():
+            with self._lock:
+                self._error_msg = f"Flux introuvable : {self.source_label}"
+            return
+
+        try:
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+            fail_count = 0
+            while not self._stop_evt.is_set():
+                # Vider 1 frame tampon sur les flux réseau pour minimiser le retard
+                if not is_file:
+                    cap.grab()
+                ok, frame = cap.read()
+                if not ok or frame is None:
+                    if is_file:
+                        cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                        continue
+                    fail_count += 1
+                    if fail_count >= 15:
+                        with self._lock:
+                            self._connected = False
+                            self._error_msg = "Flux caméra interrompu"
+                        break
+                    time.sleep(0.08)
+                    continue
+
+                fail_count = 0
+                res = self.bridge.infer_image_bgr(
+                    frame, scene_key="live", source_name=self.source_label, make_surface=False
+                )
+                with self._lock:
+                    self._connected = True
+                    self._error_msg = ""
+                    self._latest_res = res
+                    self._seq += 1
+        finally:
+            cap.release()
+
+    def get_latest(self) -> tuple[dict | None, bool, str, int]:
+        """Retourne (résultat_avec_surface, connecté, message_erreur, seq) côté thread principal."""
+        with self._lock:
+            res = self._latest_res
+            connected = self._connected
+            err = self._error_msg
+            seq = self._seq
+        if res is not None:
+            if seq != self._cached_surf_seq:
+                self._cached_surf = _rgb_to_surface(res["thumb_rgb"])
+                self._cached_surf_seq = seq
+            out = dict(res)
+            out["surface"] = self._cached_surf
+            return out, connected, err, seq
+        return None, connected, err, seq
 
 
 class RobotSimulator:
@@ -326,11 +497,39 @@ class RobotSimulator:
         self.scenario_id = 1
         self.tick_count = 0
         self.custom_image_result: dict | None = None
+        self.live_cam = LiveCameraWorker(self.yolo_bridge)
+        self.live_cam_active = False
+        self._last_live_seq = -1
+        self.live_cam_status = ""
+        self.url_modal_open = False
+        self.url_input_text = "http://192.168.1.25:4747/video"
         self.ui_buttons: list[tuple[pygame.Rect, callable]] = []
+        self.modal_buttons: list[tuple[pygame.Rect, callable]] = []
         self.load_scenario(1)
+
+    def start_live_camera(self, source_str: str) -> None:
+        """Active le flux caméra live (DroidCam / IP Webcam / Webcam PC)."""
+        self.custom_image_result = None
+        self.vision_history.clear()
+        self._last_live_seq = -1
+        self.url_modal_open = False
+        self.live_cam_active = True
+        self.live_cam.start(source_str)
+        print(f"[LIVE CAM] Connexion à : {self.live_cam.source}")
+        self.telemetry = self.sense_environment()
+
+    def stop_live_camera(self) -> None:
+        """Arrête la capture caméra live."""
+        if self.live_cam_active:
+            self.live_cam.stop()
+            self.live_cam_active = False
+            self._last_live_seq = -1
+            self.live_cam_status = ""
+            self.vision_history.clear()
 
     def analyze_image_file(self, file_path: str | Path) -> dict:
         """Charge une photo (chemins accentués supportés) et l'analyse avec YOLOv8n."""
+        self.stop_live_camera()
         path = Path(file_path)
         raw = np.fromfile(str(path), dtype=np.uint8)
         img_bgr = cv2.imdecode(raw, cv2.IMREAD_COLOR)
@@ -371,10 +570,13 @@ class RobotSimulator:
                 print(f"Erreur lecture image : {exc}")
 
     def clear_custom_photo(self) -> None:
-        """Revient à la caméra 2D simulée."""
+        """Revient à la caméra 2D simulée (coupe photo uploadée ou caméra live)."""
+        changed = self.custom_image_result is not None or self.live_cam_active
+        self.stop_live_camera()
         if self.custom_image_result is not None:
             self.custom_image_result = None
             self.vision_history.clear()
+        if changed:
             self.telemetry = self.sense_environment()
 
     def load_scenario(self, scenario_id: int) -> None:
@@ -382,6 +584,7 @@ class RobotSimulator:
         self.scenario_id = scenario_id
         self.tick_count = 0
         self.trail: deque[tuple[float, float]] = deque(maxlen=180)
+        self.stop_live_camera()
         self.custom_image_result = None
         self.vision_history: deque[bool] = deque(maxlen=10)
         self.override_reason = ""
@@ -459,13 +662,44 @@ class RobotSimulator:
                 temp_c += 66.0 * math.exp(-((dist_f / 165.0) ** 2))
         temp_c = float(np.clip(temp_c, 18.0, 96.0))
 
-        # 4. Caméra embarquée (ou photo importée manuellement par l'utilisateur)
-        if self.custom_image_result is not None:
+        # 4. Caméra embarquée (Live Cam Tel / Photo importée / Cône caméra 2D)
+        if self.live_cam_active:
+            live_res, _, live_err, seq = self.live_cam.get_latest()
+            scene_key = "live"
+            if live_res is not None:
+                yolo_out = live_res
+                yolo_smoke = live_res["smoke_conf"]
+                yolo_fire = live_res["fire_conf"]
+                yolo_ox = live_res["offset_x"]
+                self.live_cam_status = live_res["verdict_text"]
+                if seq != self._last_live_seq:
+                    self._last_live_seq = seq
+                    self.vision_history.append(
+                        (yolo_smoke >= YOLO_THRESHOLDS["smoke"])
+                        or (yolo_fire >= YOLO_THRESHOLDS["fire"])
+                    )
+            else:
+                msg = live_err if live_err else f"Connexion à {self.live_cam.source_label}..."
+                col = (248, 113, 113) if live_err else (250, 204, 21)
+                self.live_cam_status = live_err if live_err else "Connexion..."
+                yolo_out = {
+                    "surface": _make_status_surface(msg, color=col),
+                    "smoke_conf": 0.0,
+                    "fire_conf": 0.0,
+                    "offset_x": 0.0,
+                    "latency_ms": 0.0,
+                    "verdict_text": self.live_cam_status,
+                }
+                yolo_smoke, yolo_fire, yolo_ox = 0.0, 0.0, 0.0
+        elif self.custom_image_result is not None:
             yolo_out = self.custom_image_result
             scene_key = "custom"
             yolo_smoke = yolo_out["smoke_conf"]
             yolo_fire = yolo_out["fire_conf"]
             yolo_ox = yolo_out["offset_x"]
+            self.vision_history.append(
+                (yolo_smoke >= YOLO_THRESHOLDS["smoke"]) or (yolo_fire >= YOLO_THRESHOLDS["fire"])
+            )
         else:
             scene_key = "clear"
             cam_offset_x = 0.0
@@ -498,10 +732,9 @@ class RobotSimulator:
             yolo_smoke = yolo_out["smoke_conf"]
             yolo_fire = yolo_out["fire_conf"]
             yolo_ox = cam_offset_x if scene_key != "clear" else 0.0
-
-        self.vision_history.append(
-            (yolo_smoke >= YOLO_THRESHOLDS["smoke"]) or (yolo_fire >= YOLO_THRESHOLDS["fire"])
-        )
+            self.vision_history.append(
+                (yolo_smoke >= YOLO_THRESHOLDS["smoke"]) or (yolo_fire >= YOLO_THRESHOLDS["fire"])
+            )
         yolo_confirmed = sum(self.vision_history) >= 5
 
         # 5. Prédiction Arbre de Décision (9 features exactes)
@@ -777,8 +1010,16 @@ class RobotSimulator:
             self.screen.blit(lbl, (rect.centerx - lbl.get_width() // 2, rect.centery - lbl.get_height() // 2))
             self.ui_buttons.append((rect, action_fn))
 
-        # 1. Caméra Raspberry Pi + YOLOv8n (ou photo importée)
-        if self.custom_image_result is not None:
+        # 1. Caméra Raspberry Pi + YOLOv8n (Live Tel / Photo importée / Cam 2D)
+        if self.live_cam_active:
+            is_danger = (tel["yolo_fire_conf"] >= YOLO_THRESHOLDS["fire"]) or (
+                tel["yolo_smoke_conf"] >= YOLO_THRESHOLDS["smoke"]
+            )
+            status_txt = self.live_cam_status or "Connexion..."
+            hdr_col = (248, 113, 113) if is_danger else (74, 222, 128) if "SAIN" in status_txt else (250, 204, 21)
+            lat_part = f" ({tel['yolo_latency_ms']:.0f} ms)" if tel["yolo_latency_ms"] > 0 else ""
+            hdr_txt = f"LIVE TEL : {status_txt[:22]}{lat_part}"
+        elif self.custom_image_result is not None:
             ci = self.custom_image_result
             short_name = ci["source_name"][:14]
             is_danger = (ci["fire_conf"] >= YOLO_THRESHOLDS["fire"]) or (
@@ -804,25 +1045,31 @@ class RobotSimulator:
         self.screen.blit(self.font_mono.render(vis_line, True, vis_col), (x0, y))
         y += 19
 
-        # Barre proéminente Upload Photo juste sous la caméra
+        # Barre proéminente Upload Photo & Caméra Téléphone Live (148 + 6 + 132 + 6 + 96 = 388)
         _draw_btn(
-            pygame.Rect(x0, y, 246, 28),
+            pygame.Rect(x0, y, 148, 28),
             "+ Upload Photo (U)",
             bg=(2, 132, 199),
             border=(125, 211, 252),
             txt_col=(255, 255, 255),
             action_fn=self.upload_custom_photo,
-            bold=True,
         )
-        cam_active = self.custom_image_result is not None
         _draw_btn(
-            pygame.Rect(x0 + 254, y, 134, 28),
+            pygame.Rect(x0 + 154, y, 132, 28),
+            "Stop Live (L)" if self.live_cam_active else "Cam Tel (L)",
+            bg=(22, 163, 74) if self.live_cam_active else (79, 70, 229),
+            border=(134, 239, 172) if self.live_cam_active else (165, 180, 252),
+            txt_col=(255, 255, 255),
+            action_fn=self.stop_live_camera if self.live_cam_active else lambda: setattr(self, "url_modal_open", True),
+        )
+        cam_active = (self.custom_image_result is not None) or self.live_cam_active
+        _draw_btn(
+            pygame.Rect(x0 + 292, y, 96, 28),
             "Cam 2D (C)",
             bg=(245, 158, 11) if cam_active else (30, 41, 59),
             border=(253, 224, 71) if cam_active else (71, 85, 105),
             txt_col=(15, 23, 42) if cam_active else (148, 163, 184),
             action_fn=self.clear_custom_photo,
-            bold=cam_active,
         )
         y += 34
 
@@ -943,99 +1190,200 @@ class RobotSimulator:
 
         controls = [
             "Piloter : [8] Avancer  [2] Reculer  [4] Gauche  [6] Droite (ou Flèches)",
-            "Photo : Clic '+ Upload Photo' ou glisser-déposer une image ici",
+            "Caméra : [L] Cam Tel (DroidCam) | [U] Photo / Glisser | [C] Cam 2D",
             "Souris : [Clic G] Fumée | [Clic D] Feu | [Y] YOLO live | [S] Capture",
         ]
         for line in controls:
             self.screen.blit(self.font_small.render(line, True, (148, 163, 184)), (x0, y))
             y += 15
 
+    def draw_url_modal(self) -> None:
+        """Dessine la fenêtre modale de connexion Caméra Téléphone (DroidCam / IP Webcam)."""
+        overlay = pygame.Surface((WIN_W, WIN_H), pygame.SRCALPHA)
+        overlay.fill((2, 6, 23, 175))
+        self.screen.blit(overlay, (0, 0))
+
+        mw, mh = 640, 270
+        mx, my = (WIN_W - mw) // 2, (WIN_H - mh) // 2
+        card = pygame.Rect(mx, my, mw, mh)
+        pygame.draw.rect(self.screen, (15, 23, 42), card, border_radius=12)
+        pygame.draw.rect(self.screen, (56, 189, 248), card, width=2, border_radius=12)
+
+        self.modal_buttons = []
+        x_in = mx + 24
+        y_cur = my + 20
+
+        self.screen.blit(
+            self.font_title.render("Connecter Caméra Téléphone (DroidCam / IP Webcam)", True, (248, 250, 252)),
+            (x_in, y_cur),
+        )
+        y_cur += 30
+        self.screen.blit(
+            self.font_body.render("1. Ouvrez DroidCam sur votre tél.   2. Tapez l'IP (ex: 192.168.1.25) ou 0 (Webcam) :", True, (203, 213, 225)),
+            (x_in, y_cur),
+        )
+        y_cur += 28
+
+        # Champ texte éditable
+        input_box = pygame.Rect(x_in, y_cur, mw - 48, 38)
+        pygame.draw.rect(self.screen, (30, 41, 59), input_box, border_radius=6)
+        pygame.draw.rect(self.screen, (56, 189, 248), input_box, width=2, border_radius=6)
+        cursor = "|" if (time.time() % 1.0) < 0.55 else ""
+        txt_show = (self.url_input_text + cursor)[-58:]
+        self.screen.blit(self.font_mono.render(txt_show, True, (248, 250, 252)), (x_in + 12, y_cur + 11))
+        y_cur += 52
+
+        def _draw_modal_btn(rect: pygame.Rect, label: str, bg: tuple[int, int, int], txt_col: tuple[int, int, int], fn) -> None:
+            pygame.draw.rect(self.screen, bg, rect, border_radius=6)
+            pygame.draw.rect(self.screen, (148, 163, 184), rect, width=1, border_radius=6)
+            lbl = self.font_small.render(label, True, txt_col)
+            self.screen.blit(lbl, (rect.centerx - lbl.get_width() // 2, rect.centery - lbl.get_height() // 2))
+            self.modal_buttons.append((rect, fn))
+
+        # 3 boutons pré-remplis (DroidCam par défaut)
+        presets = [
+            ("DroidCam (:4747/video)", "http://192.168.1.25:4747/video"),
+            ("IP Webcam (:8080/video)", "http://192.168.1.25:8080/video"),
+            ("Webcam PC / USB (0)", "0"),
+        ]
+        pw, pgap = 190, 11
+        for i, (plbl, pval) in enumerate(presets):
+            r = pygame.Rect(x_in + i * (pw + pgap), y_cur, pw, 28)
+            _draw_modal_btn(r, plbl, (30, 41, 59), (226, 232, 240), lambda v=pval: setattr(self, "url_input_text", v))
+        y_cur += 44
+
+        # Boutons Connecter / Annuler
+        _draw_modal_btn(
+            pygame.Rect(x_in + 96, y_cur, 210, 34),
+            "Connecter (Entrée)",
+            (22, 163, 74),
+            (255, 255, 255),
+            lambda: self.start_live_camera(self.url_input_text),
+        )
+        _draw_modal_btn(
+            pygame.Rect(x_in + 324, y_cur, 170, 34),
+            "Annuler (Échap)",
+            (71, 85, 105),
+            (248, 250, 252),
+            lambda: setattr(self, "url_modal_open", False),
+        )
+
     def render(self) -> None:
         self.draw_arena()
         self.draw_hud()
+        if self.url_modal_open:
+            self.draw_url_modal()
         if not self.headless:
             pygame.display.flip()
 
     def run_interactive(self) -> None:
         """Boucle interactive temps réel."""
         running = True
-        while running:
-            for event in pygame.event.get():
-                if event.type == pygame.QUIT:
-                    running = False
-                elif event.type == pygame.KEYDOWN:
-                    ch = event.unicode.lower() if event.unicode else ""
-                    drive_keys = (
-                        pygame.K_UP,
-                        pygame.K_DOWN,
-                        pygame.K_LEFT,
-                        pygame.K_RIGHT,
-                        pygame.K_KP8,
-                        pygame.K_KP2,
-                        pygame.K_KP4,
-                        pygame.K_KP6,
-                        pygame.K_8,
-                        pygame.K_4,
-                        pygame.K_6,
-                    )
-                    if event.key == pygame.K_ESCAPE or ch == "q":
+        try:
+            while running:
+                for event in pygame.event.get():
+                    if event.type == pygame.QUIT:
                         running = False
-                    elif event.key in drive_keys or ch in ("8", "4", "6"):
-                        self.manual_mode = True
-                    elif event.key in (pygame.K_F1,) or (not self.manual_mode and (event.key in (pygame.K_1, pygame.K_KP1) or ch in ("1", "&"))):
-                        self.load_scenario(1)
-                    elif event.key in (pygame.K_F2,) or (not self.manual_mode and (event.key == pygame.K_2 or ch in ("2", "é"))):
-                        self.load_scenario(2)
-                    elif event.key in (pygame.K_F3,) or (not self.manual_mode and (event.key in (pygame.K_3, pygame.K_KP3) or ch in ("3", '"'))):
-                        self.load_scenario(3)
-                    elif event.key == pygame.K_m or ch == "m":
-                        self.manual_mode = not self.manual_mode
-                    elif event.key == pygame.K_SPACE:
-                        self.paused = not self.paused
-                    elif event.key == pygame.K_r or ch == "r":
-                        self.load_scenario(self.scenario_id)
-                    elif event.key == pygame.K_u or ch == "u":
-                        self.upload_custom_photo()
-                    elif event.key == pygame.K_c or ch == "c":
-                        self.clear_custom_photo()
-                    elif event.key == pygame.K_y or ch == "y":
-                        if self.telemetry["scene_key"] in self.yolo_bridge.samples:
-                            self.yolo_bridge.run_inference(self.telemetry["scene_key"], force=True)
-                    elif event.key == pygame.K_s or ch == "s":
-                        FIGURES_DIR.mkdir(parents=True, exist_ok=True)
-                        out = FIGURES_DIR / f"sim_capture_s{self.scenario_id}.png"
-                        pygame.image.save(self.screen, str(out))
-                        print(f"Capture enregistrée : {out}")
-                elif event.type == pygame.DROPFILE:
-                    try:
-                        self.analyze_image_file(event.file)
-                    except Exception as exc:
-                        print(f"Fichier déposé ignoré ({exc})")
-                elif event.type == pygame.MOUSEBUTTONDOWN:
-                    if event.button == 1:
-                        clicked_btn = False
-                        for rect, action_fn in self.ui_buttons:
-                            if rect.collidepoint(event.pos):
-                                action_fn()
-                                clicked_btn = True
-                                break
-                        if not clicked_btn and ARENA_RECT.collidepoint(event.pos):
-                            self.smoke_source = (float(event.pos[0]), float(event.pos[1]))
-                            self.smoke_radius = 235.0
-                    elif event.button == 3 and ARENA_RECT.collidepoint(event.pos):
-                        if self.fire_source is None:
-                            self.fire_source = (float(event.pos[0]), float(event.pos[1]))
-                            if self.smoke_source is None:
-                                self.smoke_source = self.fire_source
-                                self.smoke_radius = 240.0
-                        else:
-                            self.fire_source = None
+                    elif self.url_modal_open:
+                        if event.type == pygame.KEYDOWN:
+                            if event.key == pygame.K_ESCAPE:
+                                self.url_modal_open = False
+                            elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                                self.start_live_camera(self.url_input_text)
+                            elif event.key == pygame.K_BACKSPACE:
+                                self.url_input_text = self.url_input_text[:-1]
+                            elif event.key == pygame.K_v and (event.mod & pygame.KMOD_CTRL):
+                                clip = _get_clipboard_text()
+                                if clip:
+                                    self.url_input_text = (self.url_input_text + clip)[:120]
+                            elif event.unicode and event.unicode.isprintable() and len(self.url_input_text) < 120:
+                                self.url_input_text += event.unicode
+                        elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                            for rect, action_fn in self.modal_buttons:
+                                if rect.collidepoint(event.pos):
+                                    action_fn()
+                                    break
+                        continue
+                    elif event.type == pygame.KEYDOWN:
+                        ch = event.unicode.lower() if event.unicode else ""
+                        drive_keys = (
+                            pygame.K_UP,
+                            pygame.K_DOWN,
+                            pygame.K_LEFT,
+                            pygame.K_RIGHT,
+                            pygame.K_KP8,
+                            pygame.K_KP2,
+                            pygame.K_KP4,
+                            pygame.K_KP6,
+                            pygame.K_8,
+                            pygame.K_4,
+                            pygame.K_6,
+                        )
+                        if event.key == pygame.K_ESCAPE or ch == "q":
+                            running = False
+                        elif event.key in drive_keys or ch in ("8", "4", "6"):
+                            self.manual_mode = True
+                        elif event.key in (pygame.K_F1,) or (not self.manual_mode and (event.key in (pygame.K_1, pygame.K_KP1) or ch in ("1", "&"))):
+                            self.load_scenario(1)
+                        elif event.key in (pygame.K_F2,) or (not self.manual_mode and (event.key == pygame.K_2 or ch in ("2", "é"))):
+                            self.load_scenario(2)
+                        elif event.key in (pygame.K_F3,) or (not self.manual_mode and (event.key in (pygame.K_3, pygame.K_KP3) or ch in ("3", '"'))):
+                            self.load_scenario(3)
+                        elif event.key == pygame.K_m or ch == "m":
+                            self.manual_mode = not self.manual_mode
+                        elif event.key == pygame.K_SPACE:
+                            self.paused = not self.paused
+                        elif event.key == pygame.K_r or ch == "r":
+                            self.load_scenario(self.scenario_id)
+                        elif event.key == pygame.K_u or ch == "u":
+                            self.upload_custom_photo()
+                        elif event.key == pygame.K_l or ch == "l":
+                            if self.live_cam_active:
+                                self.stop_live_camera()
+                            else:
+                                self.url_modal_open = True
+                        elif event.key == pygame.K_c or ch == "c":
+                            self.clear_custom_photo()
+                        elif event.key == pygame.K_y or ch == "y":
+                            if self.telemetry["scene_key"] in self.yolo_bridge.samples:
+                                self.yolo_bridge.run_inference(self.telemetry["scene_key"], force=True)
+                        elif event.key == pygame.K_s or ch == "s":
+                            FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+                            out = FIGURES_DIR / f"sim_capture_s{self.scenario_id}.png"
+                            pygame.image.save(self.screen, str(out))
+                            print(f"Capture enregistrée : {out}")
+                    elif event.type == pygame.DROPFILE:
+                        try:
+                            self.analyze_image_file(event.file)
+                        except Exception as exc:
+                            print(f"Fichier déposé ignoré ({exc})")
+                    elif event.type == pygame.MOUSEBUTTONDOWN:
+                        if event.button == 1:
+                            clicked_btn = False
+                            for rect, action_fn in self.ui_buttons:
+                                if rect.collidepoint(event.pos):
+                                    action_fn()
+                                    clicked_btn = True
+                                    break
+                            if not clicked_btn and ARENA_RECT.collidepoint(event.pos):
+                                self.smoke_source = (float(event.pos[0]), float(event.pos[1]))
+                                self.smoke_radius = 235.0
+                        elif event.button == 3 and ARENA_RECT.collidepoint(event.pos):
+                            if self.fire_source is None:
+                                self.fire_source = (float(event.pos[0]), float(event.pos[1]))
+                                if self.smoke_source is None:
+                                    self.smoke_source = self.fire_source
+                                    self.smoke_radius = 240.0
+                            else:
+                                self.fire_source = None
 
-            self.step_physics(pygame.key.get_pressed())
-            self.render()
-            self.clock.tick(35)
-
-        pygame.quit()
+                if not self.url_modal_open:
+                    self.step_physics(pygame.key.get_pressed())
+                self.render()
+                self.clock.tick(35)
+        finally:
+            self.stop_live_camera()
+            pygame.quit()
 
     def record_scenarios(self) -> None:
         """Exécute et capture automatiquement les 3 scénarios pour validation & dossier."""
@@ -1099,12 +1447,19 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Exécute les 3 scénarios en mode headless et génère les captures + JSON.",
     )
+    parser.add_argument(
+        "--camera",
+        default=None,
+        help="URL caméra téléphone (ex: 192.168.1.25 pour DroidCam :4747/video) ou index webcam (0).",
+    )
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
     sim = RobotSimulator(headless=args.record_scenarios)
+    if args.camera is not None:
+        sim.start_live_camera(args.camera)
     if args.record_scenarios:
         sim.record_scenarios()
     else:
