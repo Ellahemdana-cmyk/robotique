@@ -1,0 +1,136 @@
+|--- dist_front_cm <= 35.14
+|   |--- dist_right_cm <= 119.90
+|   |   |--- dist_left_cm <= 55.43
+|   |   |   |--- yolo_fire_conf <= 0.24
+|   |   |   |   |--- dist_right_cm <= 55.83
+|   |   |   |   |   |--- class: TURN_RIGHT
+|   |   |   |   |--- dist_right_cm >  55.83
+|   |   |   |   |   |--- yolo_fire_conf <= 0.20
+|   |   |   |   |   |   |--- class: TURN_RIGHT
+|   |   |   |   |   |--- yolo_fire_conf >  0.20
+|   |   |   |   |   |   |--- class: TURN_RIGHT
+|   |   |   |--- yolo_fire_conf >  0.24
+|   |   |   |   |--- class: RETREAT_SAFE
+|   |   |--- dist_left_cm >  55.43
+|   |   |   |--- mq2_smoke_pct <= 47.74
+|   |   |   |   |--- dist_left_cm <= 78.05
+|   |   |   |   |   |--- dist_right_cm <= 67.46
+|   |   |   |   |   |   |--- class: TURN_LEFT
+|   |   |   |   |   |--- dist_right_cm >  67.46
+|   |   |   |   |   |   |--- class: TURN_RIGHT
+|   |   |   |   |--- dist_left_cm >  78.05
+|   |   |   |   |   |--- dist_left_cm <= 97.96
+|   |   |   |   |   |   |--- dist_right_cm <= 89.32
+|   |   |   |   |   |   |   |--- class: TURN_LEFT
+|   |   |   |   |   |   |--- dist_right_cm >  89.32
+|   |   |   |   |   |   |   |--- class: TURN_RIGHT
+|   |   |   |   |   |--- dist_left_cm >  97.96
+|   |   |   |   |   |   |--- temp_c <= 36.54
+|   |   |   |   |   |   |   |--- class: TURN_LEFT
+|   |   |   |   |   |   |--- temp_c >  36.54
+|   |   |   |   |   |   |   |--- class: TURN_LEFT
+|   |   |   |--- mq2_smoke_pct >  47.74
+|   |   |   |   |--- class: RETREAT_SAFE
+|   |--- dist_right_cm >  119.90
+|   |   |--- temp_c <= 36.41
+|   |   |   |--- dist_right_cm <= 122.74
+|   |   |   |   |--- class: TURN_RIGHT
+|   |   |   |--- dist_right_cm >  122.74
+|   |   |   |   |--- class: TURN_RIGHT
+|   |   |--- temp_c >  36.41
+|   |   |   |--- mq2_smoke_pct <= 48.33
+|   |   |   |   |--- class: RETREAT_SAFE
+|   |   |   |--- mq2_smoke_pct >  48.33
+|   |   |   |   |--- class: RETREAT_SAFE
+|--- dist_front_cm >  35.14
+|   |--- mq2_smoke_pct <= 24.69
+|   |   |--- yolo_smoke_conf <= 0.26
+|   |   |   |--- yolo_fire_conf <= 0.24
+|   |   |   |   |--- dist_front_cm <= 40.38
+|   |   |   |   |   |--- class: PATROL_FORWARD
+|   |   |   |   |--- dist_front_cm >  40.38
+|   |   |   |   |   |--- class: PATROL_FORWARD
+|   |   |   |--- yolo_fire_conf >  0.24
+|   |   |   |   |--- class: PATROL_FORWARD
+|   |   |--- yolo_smoke_conf >  0.26
+|   |   |   |--- yolo_fire_conf <= 0.33
+|   |   |   |   |--- yolo_smoke_conf <= 0.34
+|   |   |   |   |   |--- class: APPROACH_SMOKE
+|   |   |   |   |--- yolo_smoke_conf >  0.34
+|   |   |   |   |   |--- yolo_smoke_conf <= 0.74
+|   |   |   |   |   |   |--- class: APPROACH_SMOKE
+|   |   |   |   |   |--- yolo_smoke_conf >  0.74
+|   |   |   |   |   |   |--- class: APPROACH_SMOKE
+|   |   |   |--- yolo_fire_conf >  0.33
+|   |   |   |   |--- class: STOP_ALERT
+|   |--- mq2_smoke_pct >  24.69
+|   |   |--- mq2_smoke_pct <= 53.05
+|   |   |   |--- yolo_fire_conf <= 0.28
+|   |   |   |   |--- flame_ir <= 0.50
+|   |   |   |   |   |--- temp_c <= 47.54
+|   |   |   |   |   |   |--- yolo_smoke_conf <= 0.02
+|   |   |   |   |   |   |   |--- class: PATROL_FORWARD
+|   |   |   |   |   |   |--- yolo_smoke_conf >  0.02
+|   |   |   |   |   |   |   |--- mq2_smoke_pct <= 25.88
+|   |   |   |   |   |   |   |   |--- class: APPROACH_SMOKE
+|   |   |   |   |   |   |   |--- mq2_smoke_pct >  25.88
+|   |   |   |   |   |   |   |   |--- class: APPROACH_SMOKE
+|   |   |   |   |   |--- temp_c >  47.54
+|   |   |   |   |   |   |--- class: RETREAT_SAFE
+|   |   |   |   |--- flame_ir >  0.50
+|   |   |   |   |   |--- dist_front_cm <= 84.42
+|   |   |   |   |   |   |--- class: RETREAT_SAFE
+|   |   |   |   |   |--- dist_front_cm >  84.42
+|   |   |   |   |   |   |--- class: STOP_ALERT
+|   |   |   |--- yolo_fire_conf >  0.28
+|   |   |   |   |--- dist_front_cm <= 86.07
+|   |   |   |   |   |--- class: RETREAT_SAFE
+|   |   |   |   |--- dist_front_cm >  86.07
+|   |   |   |   |   |--- temp_c <= 56.44
+|   |   |   |   |   |   |--- yolo_fire_conf <= 0.30
+|   |   |   |   |   |   |   |--- class: STOP_ALERT
+|   |   |   |   |   |   |--- yolo_fire_conf >  0.30
+|   |   |   |   |   |   |   |--- class: STOP_ALERT
+|   |   |   |   |   |--- temp_c >  56.44
+|   |   |   |   |   |   |--- class: RETREAT_SAFE
+|   |   |--- mq2_smoke_pct >  53.05
+|   |   |   |--- yolo_fire_conf <= 0.33
+|   |   |   |   |--- temp_c <= 52.95
+|   |   |   |   |   |--- mq2_smoke_pct <= 54.19
+|   |   |   |   |   |   |--- class: APPROACH_SMOKE
+|   |   |   |   |   |--- mq2_smoke_pct >  54.19
+|   |   |   |   |   |   |--- flame_ir <= 0.50
+|   |   |   |   |   |   |   |--- yolo_smoke_conf <= 0.17
+|   |   |   |   |   |   |   |   |--- class: STOP_ALERT
+|   |   |   |   |   |   |   |--- yolo_smoke_conf >  0.17
+|   |   |   |   |   |   |   |   |--- class: STOP_ALERT
+|   |   |   |   |   |   |--- flame_ir >  0.50
+|   |   |   |   |   |   |   |--- dist_front_cm <= 87.36
+|   |   |   |   |   |   |   |   |--- class: RETREAT_SAFE
+|   |   |   |   |   |   |   |--- dist_front_cm >  87.36
+|   |   |   |   |   |   |   |   |--- class: STOP_ALERT
+|   |   |   |   |--- temp_c >  52.95
+|   |   |   |   |   |--- class: RETREAT_SAFE
+|   |   |   |--- yolo_fire_conf >  0.33
+|   |   |   |   |--- dist_front_cm <= 147.08
+|   |   |   |   |   |--- mq2_smoke_pct <= 64.19
+|   |   |   |   |   |   |--- dist_front_cm <= 90.35
+|   |   |   |   |   |   |   |--- yolo_fire_conf <= 0.50
+|   |   |   |   |   |   |   |   |--- class: RETREAT_SAFE
+|   |   |   |   |   |   |   |--- yolo_fire_conf >  0.50
+|   |   |   |   |   |   |   |   |--- class: RETREAT_SAFE
+|   |   |   |   |   |   |--- dist_front_cm >  90.35
+|   |   |   |   |   |   |   |--- temp_c <= 54.34
+|   |   |   |   |   |   |   |   |--- class: STOP_ALERT
+|   |   |   |   |   |   |   |--- temp_c >  54.34
+|   |   |   |   |   |   |   |   |--- class: RETREAT_SAFE
+|   |   |   |   |   |--- mq2_smoke_pct >  64.19
+|   |   |   |   |   |   |--- temp_c <= 32.11
+|   |   |   |   |   |   |   |--- class: RETREAT_SAFE
+|   |   |   |   |   |   |--- temp_c >  32.11
+|   |   |   |   |   |   |   |--- dist_front_cm <= 139.19
+|   |   |   |   |   |   |   |   |--- class: RETREAT_SAFE
+|   |   |   |   |   |   |   |--- dist_front_cm >  139.19
+|   |   |   |   |   |   |   |   |--- class: RETREAT_SAFE
+|   |   |   |   |--- dist_front_cm >  147.08
+|   |   |   |   |   |--- class: STOP_ALERT

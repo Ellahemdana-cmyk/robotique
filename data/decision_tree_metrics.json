@@ -1,0 +1,199 @@
+{
+  "dataset_path": "data/robot_movement_dataset.csv",
+  "n_samples": 6000,
+  "train_samples": 4800,
+  "test_samples": 1200,
+  "chosen_model": {
+    "algorithm": "DecisionTreeClassifier",
+    "criterion": "gini",
+    "max_depth_limit": 8,
+    "actual_depth": 8,
+    "n_leaves": 46,
+    "test_accuracy": 0.9842,
+    "test_f1_macro": 0.9841,
+    "safety_recall_retreat_stop": 0.965,
+    "model_size_kb": 14.95
+  },
+  "per_class_report": {
+    "PATROL_FORWARD": {
+      "precision": 0.9950248756218906,
+      "recall": 1.0,
+      "f1-score": 0.9975062344139651,
+      "support": 200.0
+    },
+    "TURN_LEFT": {
+      "precision": 0.9803921568627451,
+      "recall": 1.0,
+      "f1-score": 0.9900990099009901,
+      "support": 200.0
+    },
+    "TURN_RIGHT": {
+      "precision": 0.995,
+      "recall": 0.995,
+      "f1-score": 0.995,
+      "support": 200.0
+    },
+    "APPROACH_SMOKE": {
+      "precision": 0.9849246231155779,
+      "recall": 0.98,
+      "f1-score": 0.9824561403508771,
+      "support": 200.0
+    },
+    "STOP_ALERT": {
+      "precision": 0.9744897959183674,
+      "recall": 0.955,
+      "f1-score": 0.9646464646464646,
+      "support": 200.0
+    },
+    "RETREAT_SAFE": {
+      "precision": 0.975,
+      "recall": 0.975,
+      "f1-score": 0.975,
+      "support": 200.0
+    },
+    "accuracy": 0.9841666666666666,
+    "macro avg": {
+      "precision": 0.9841385752530968,
+      "recall": 0.9841666666666665,
+      "f1-score": 0.9841179748853829,
+      "support": 1200.0
+    },
+    "weighted avg": {
+      "precision": 0.9841385752530969,
+      "recall": 0.9841666666666666,
+      "f1-score": 0.9841179748853828,
+      "support": 1200.0
+    }
+  },
+  "feature_importances": {
+    "dist_front_cm": 0.2442,
+    "dist_left_cm": 0.0667,
+    "dist_right_cm": 0.1207,
+    "mq2_smoke_pct": 0.2844,
+    "flame_ir": 0.0133,
+    "temp_c": 0.0742,
+    "yolo_smoke_conf": 0.0429,
+    "yolo_fire_conf": 0.1536,
+    "yolo_offset_x": 0.0
+  },
+  "depth_study": [
+    {
+      "max_depth": 3,
+      "actual_depth": 3,
+      "n_leaves": 8,
+      "train_accuracy": 0.7833,
+      "test_accuracy": 0.7875,
+      "test_f1_macro": 0.726,
+      "safety_recall": 0.3875
+    },
+    {
+      "max_depth": 4,
+      "actual_depth": 4,
+      "n_leaves": 16,
+      "train_accuracy": 0.9194,
+      "test_accuracy": 0.9275,
+      "test_f1_macro": 0.927,
+      "safety_recall": 0.8125
+    },
+    {
+      "max_depth": 5,
+      "actual_depth": 5,
+      "n_leaves": 24,
+      "train_accuracy": 0.9623,
+      "test_accuracy": 0.9667,
+      "test_f1_macro": 0.9666,
+      "safety_recall": 0.93
+    },
+    {
+      "max_depth": 6,
+      "actual_depth": 6,
+      "n_leaves": 33,
+      "train_accuracy": 0.9798,
+      "test_accuracy": 0.9758,
+      "test_f1_macro": 0.9757,
+      "safety_recall": 0.9425
+    },
+    {
+      "max_depth": 7,
+      "actual_depth": 7,
+      "n_leaves": 40,
+      "train_accuracy": 0.9877,
+      "test_accuracy": 0.9808,
+      "test_f1_macro": 0.9808,
+      "safety_recall": 0.955
+    },
+    {
+      "max_depth": 8,
+      "actual_depth": 8,
+      "n_leaves": 46,
+      "train_accuracy": 0.9921,
+      "test_accuracy": 0.9842,
+      "test_f1_macro": 0.9841,
+      "safety_recall": 0.965
+    },
+    {
+      "max_depth": 10,
+      "actual_depth": 9,
+      "n_leaves": 49,
+      "train_accuracy": 0.9921,
+      "test_accuracy": 0.9842,
+      "test_f1_macro": 0.9841,
+      "safety_recall": 0.965
+    },
+    {
+      "max_depth": null,
+      "actual_depth": 9,
+      "n_leaves": 49,
+      "train_accuracy": 0.9921,
+      "test_accuracy": 0.9842,
+      "test_f1_macro": 0.9841,
+      "safety_recall": 0.965
+    }
+  ],
+  "model_comparison": [
+    {
+      "name": "Arbre de Décision\n(max_depth=8)",
+      "label_flat": "Arbre de Décision (max_depth=8)",
+      "test_accuracy": 0.9842,
+      "test_f1_macro": 0.9841,
+      "cv5_mean": 0.9817,
+      "cv5_std": 0.0089,
+      "safety_recall": 0.965,
+      "latency_us": 198.9,
+      "size_kb": 14.68
+    },
+    {
+      "name": "MLP Réseau de Neurones\n(MinMaxScaler + 64-32)",
+      "label_flat": "MLP Réseau de Neurones (MinMaxScaler + 64-32)",
+      "test_accuracy": 0.9917,
+      "test_f1_macro": 0.9917,
+      "cv5_mean": 0.989,
+      "cv5_std": 0.0024,
+      "safety_recall": 0.985,
+      "latency_us": 363.4,
+      "size_kb": 106.61
+    },
+    {
+      "name": "Random Forest\n(50 arbres, depth=8)",
+      "label_flat": "Random Forest (50 arbres, depth=8)",
+      "test_accuracy": 0.9967,
+      "test_f1_macro": 0.9967,
+      "cv5_mean": 0.993,
+      "cv5_std": 0.0011,
+      "safety_recall": 0.995,
+      "latency_us": 3646.0,
+      "size_kb": 976.23
+    },
+    {
+      "name": "KNN (k=5)\n(MinMaxScaler)",
+      "label_flat": "KNN (k=5) (MinMaxScaler)",
+      "test_accuracy": 0.9617,
+      "test_f1_macro": 0.9616,
+      "cv5_mean": 0.9517,
+      "cv5_std": 0.0036,
+      "safety_recall": 0.95,
+      "latency_us": 1330.4,
+      "size_kb": 796.38
+    }
+  ]
+}
