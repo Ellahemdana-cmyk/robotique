@@ -44,6 +44,17 @@ depthinkers-smoke-robot/
 
 ---
 
+## Datasets & Sources (EDA)
+
+| Dataset | Source / Lien officiel | Volume & Répartition | Analyse exploratoire & Prétraitements |
+|---|---|---|---|
+| **D-Fire (Vision YOLOv8n)** | [GitHub `gaiasd/DFireDataset`](https://github.com/gaiasd/DFireDataset) / [Kaggle YOLO](https://www.kaggle.com/datasets/sayedgamal99/smoke-fire-detection-yolo) ([Baseline](https://github.com/KrishSharma1903/fire-smoke-detection)) | **21 527 images** (`0` label manquant) :<br>• Train : `14 122` (`65,6 %`)<br>• Val : `3 099` (`14,4 %`)<br>• Test : `4 306` (`20,0 %`) | • `45,7 %` d'images vides (*hard negatives*, `9 838`) limitant les fausses alarmes à `1,55 %`.<br>• Déséquilibre `fire` (`27,1 %` train, `2,52` boîtes/img) → **+1 914** images petits feux sur-échantillonnées (Stage 1).<br>• Sanitisation `[0, 1]` des boîtes hors-bornes sur `train`/`val` (`test` gardé intact) + `flipud=0.0`. |
+| **Capteurs+Vision (Arbre)** | [`data/robot_movement_dataset.csv`](https://github.com/Ellahemdana-cmyk/robotique) (`ai_movement/generate_dataset.py`) | **6 000 échantillons × 10 col.** (`0` NaN) :<br>• **1 000 éch./classe** (`6` classes)<br>• Split stratifié `80 %` / `20 %` + CV 5-fold | • `MQ-2` : `0–100 %` (Q3 = `54,0 %`, aligné sur seuil `54 %`).<br>• `HC-SR04` : `4–296,5 cm` ; `Temp` : `18,0–93,9 °C` ; `Flamme IR` : `9 %` actif ; `YOLO` smoke/fire + `offset_x`. |
+
+> Visualisation synthétique générée dans `docs/figures/dataset_analysis.png`.
+
+---
+
 ## Démarrage rapide
 
 ### 1. Lancer la simulation interactive 2D (recommandé pour la démo)

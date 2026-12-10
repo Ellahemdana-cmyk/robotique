@@ -21,12 +21,12 @@
 
 ### Brique 3 — IA #1 : Vision par ordinateur YOLOv8n (Raspberry Pi)
 - **Tâche** : Détection d'objets à 2 classes (`smoke` et `fire`) sur flux vidéo `640×480`.
-- **Modèle & Données** : **YOLOv8n** (~3,2 M paramètres) entraîné sur le dataset **D-Fire** (21 000+ images, test officiel sur **4 306 images** dont 2 005 scènes vides).
+- **Modèle & Données** : **YOLOv8n** (~3,2 M paramètres) entraîné sur **D-Fire** ([GitHub Gaia](https://github.com/gaiasd/DFireDataset) / [Kaggle YOLO](https://www.kaggle.com/datasets/sayedgamal99/smoke-fire-detection-yolo)) : **21 527 images** au total (**Train** `14 122`, **Val** `3 099`, **Test** `4 306`, `0` label manquant), dont **45,7 % d'images background** (`9 838`). Prétraitements EDA : **+1 914 images** de petits feux sur-échantillonnées en Stage 1 (car `fire` n'est présent que dans 27,1 % du train) et **sanitisation `[0, 1]`** des boîtes hors-bornes sur `train`/`val` (`test` gardé intact).
 - **Résultats clés** : Sur le jeu de test D-Fire avec seuils optimisés (`smoke >= 0.30`, `fire >= 0.35`), le modèle retenu atteint **94,61 % de rappel danger** (`hazard_recall`), **mAP@50 = 77,52 %** (`smoke` 83,07 %, `fire` 71,96 %) et seulement **1,55 % de fausses alarmes** sur scènes vides.
 - **Lissage temporel** : L'alerte visuelle n'est validée que si fumée ou flamme apparaît dans **au moins 5 des 10 dernières frames**, ce qui élimine les faux positifs ponctuels.
 
 ### Brique 4 — IA #2 : Arbre de Décision (Mouvement) + `SafetyOverride`
-- **Entrées (9 variables)** : `dist_front_cm`, `dist_left_cm`, `dist_right_cm`, `mq2_smoke_pct`, `flame_ir`, `temp_c`, `yolo_smoke_conf`, `yolo_fire_conf`, `yolo_offset_x`.
+- **Entrées (9 variables)** : `dist_front_cm` (`4–296,5 cm`), `dist_left_cm`/`dist_right_cm` (`5,8–296,4 cm`), `mq2_smoke_pct` (`0–100 %`, Q3 = `54,0 %`), `flame_ir` (`9 %` actif), `temp_c` (`18,0–93,9 °C`), `yolo_smoke_conf`, `yolo_fire_conf`, `yolo_offset_x` — jeu de **6 000 échantillons** (`0` NaN, parfaitement équilibré : **1 000 éch./classe**, split stratifié `80/20`).
 - **Sorties (6 actions)** : `PATROL_FORWARD`, `TURN_LEFT`, `TURN_RIGHT`, `APPROACH_SMOKE`, `STOP_ALERT`, `RETREAT_SAFE`.
 - **Pourquoi l'Arbre de Décision (`max_depth=8`) ?** : Sur 6 000 échantillons réalistes, il obtient **98,42 % d'Accuracy** (et **96,50 % de rappel sécurité**) pour une taille de **14,7 Ko** (`46` feuilles) et **198,9 µs** par prédiction — il est 100 % interprétable, exportable en pur C (`tree_rules_arduino.h`) et plus léger/rapide qu'un MLP (106,6 Ko, 363,4 µs) ou un Random Forest (976,2 Ko, 3 646 µs).
 - **Couche `SafetyOverride`** : Filet de sécurité déterministe qui force `RETREAT_SAFE` si `flame_ir == 1` à moins de `85 cm` ou si `temp_c >= 55 °C`, même si un capteur est bruité.

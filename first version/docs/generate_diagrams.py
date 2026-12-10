@@ -10,6 +10,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
 from matplotlib.patches import FancyArrowPatch, FancyBboxPatch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -345,13 +347,146 @@ def build_software_diagram(out_path: Path) -> None:
     plt.close(fig)
 
 
+def build_dataset_analysis_figure(out_path: Path) -> None:
+    """Génère la figure d'analyse exploratoire des deux datasets (D-Fire & Capteurs+Vision)."""
+    fig, (ax1, ax2) = plt.subplots(
+        1,
+        2,
+        figsize=(14.6, 4.9),
+        dpi=200,
+        gridspec_kw={"width_ratios": [1.02, 1.18], "wspace": 0.30},
+    )
+    fig.patch.set_facecolor("#F8FAFC")
+
+    # --- Panneau gauche : D-Fire Splits & Déséquilibre ---
+    ax1.set_facecolor("#FFFFFF")
+    splits = ["Train\n(14 122 img)", "Val\n(3 099 img)", "Test\n(4 306 img)"]
+    bg_counts = [6458, 1375, 2005]
+    smoke_counts = [6894, 1550, 2081]
+    fire_counts = [3828, 879, 1115]
+
+    x = np.arange(len(splits))
+    w = 0.25
+    b1 = ax1.bar(x - w, bg_counts, width=w, label="Background / Sain (45,7 %)", color="#64748B", edgecolor="#334155", linewidth=0.6)
+    b2 = ax1.bar(x, smoke_counts, width=w, label="Images Smoke (11 865 boîtes)", color="#0284C7", edgecolor="#0369A1", linewidth=0.6)
+    b3 = ax1.bar(x + w, fire_counts, width=w, label="Images Fire (14 692 boîtes)", color="#EA580C", edgecolor="#C2410C", linewidth=0.6)
+
+    for bars in (b1, b2, b3):
+        for bar in bars:
+            h = bar.get_height()
+            ax1.text(
+                bar.get_x() + bar.get_width() / 2.0,
+                h + 120,
+                f"{int(h):,}".replace(",", " "),
+                ha="center",
+                va="bottom",
+                fontsize=8.0,
+                fontweight="bold",
+                color="#1E293B",
+            )
+
+    ax1.set_xticks(x)
+    ax1.set_xticklabels(splits, fontsize=9.5, fontweight="bold", color="#0F172A")
+    ax1.set_ylabel("Nombre d'images", fontsize=9.5, fontweight="bold", color="#334155")
+    ax1.set_ylim(0, 8200)
+    ax1.grid(axis="y", linestyle="--", alpha=0.35, color="#94A3B8")
+    ax1.set_axisbelow(True)
+    for spine in ("top", "right"):
+        ax1.spines[spine].set_visible(False)
+
+    ax1.set_title(
+        "Dataset Vision D-Fire : 21 527 images (0 label manquant)",
+        fontsize=11.0,
+        fontweight="bold",
+        color="#0F172A",
+        pad=10,
+    )
+    ax1.legend(loc="upper right", fontsize=8.3, frameon=True, facecolor="#F8FAFC", edgecolor="#CBD5E1")
+    ax1.text(
+        0.97,
+        0.64,
+        "Constats EDA :\n• 45,7 % négatifs (anti-FP)\n• Fire sous-représenté (27,1 % train)\n  → oversampling +1 914 petits feux\n• Sanitisation boîtes [0, 1]",
+        transform=ax1.transAxes,
+        ha="right",
+        va="top",
+        fontsize=8.0,
+        color="#0F172A",
+        bbox=dict(boxstyle="round,pad=0.45", facecolor="#FEF3C7", edgecolor="#D97706", linewidth=1.0),
+    )
+
+    # --- Panneau droit : Profil moyen du dataset Capteurs+Vision ---
+    csv_path = ROOT / "data" / "robot_movement_dataset.csv"
+    df = pd.read_csv(csv_path)
+    actions_order = [
+        "PATROL_FORWARD",
+        "TURN_LEFT",
+        "TURN_RIGHT",
+        "APPROACH_SMOKE",
+        "STOP_ALERT",
+        "RETREAT_SAFE",
+    ]
+    cols_meta = [
+        ("dist_front_cm", "Dist. Av\n(cm)", lambda v: f"{v:.0f}"),
+        ("mq2_smoke_pct", "MQ-2\n(%)", lambda v: f"{v:.1f}"),
+        ("temp_c", "Temp\n(°C)", lambda v: f"{v:.1f}"),
+        ("flame_ir", "Flamme\nIR (%)", lambda v: f"{v * 100:.0f}"),
+        ("yolo_smoke_conf", "YOLO\nSmoke", lambda v: f"{v:.2f}"),
+        ("yolo_fire_conf", "YOLO\nFire", lambda v: f"{v:.2f}"),
+    ]
+
+    grouped = df.groupby("action")[ [c[0] for c in cols_meta] ].mean().reindex(actions_order)
+    raw_mat = grouped.to_numpy(dtype=float)
+    col_min = raw_mat.min(axis=0, keepdims=True)
+    col_ptp = np.maximum(np.ptp(raw_mat, axis=0, keepdims=True), 1e-9)
+    norm_mat = (raw_mat - col_min) / col_ptp
+
+    ax2.imshow(norm_mat, cmap="YlOrRd", aspect="auto", vmin=0.0, vmax=1.0)
+    ax2.set_xticks(np.arange(len(cols_meta)))
+    ax2.set_xticklabels([c[1] for c in cols_meta], fontsize=8.8, fontweight="bold", color="#0F172A")
+    ax2.set_yticks(np.arange(len(actions_order)))
+    ax2.set_yticklabels([f"{a} (1k)" for a in actions_order], fontsize=8.3, fontweight="bold", color="#0F172A")
+
+    for r_i in range(len(actions_order)):
+        for c_j, (_, _, fmt) in enumerate(cols_meta):
+            val_txt = fmt(raw_mat[r_i, c_j])
+            txt_col = "#FFFFFF" if norm_mat[r_i, c_j] > 0.60 else "#0F172A"
+            ax2.text(
+                c_j,
+                r_i,
+                val_txt,
+                ha="center",
+                va="center",
+                fontsize=8.6,
+                fontweight="bold",
+                color=txt_col,
+            )
+
+    ax2.set_xticks(np.arange(-0.5, len(cols_meta), 1), minor=True)
+    ax2.set_yticks(np.arange(-0.5, len(actions_order), 1), minor=True)
+    ax2.grid(which="minor", color="#FFFFFF", linestyle="-", linewidth=1.4)
+    ax2.tick_params(which="minor", bottom=False, left=False)
+    ax2.set_title(
+        "Dataset Capteurs+Vision : 6 000 éch. équilibrés (0 NaN, moy./classe)",
+        fontsize=11.0,
+        fontweight="bold",
+        color="#0F172A",
+        pad=10,
+    )
+
+    fig.subplots_adjust(left=0.06, right=0.985, top=0.88, bottom=0.14, wspace=0.34)
+    fig.savefig(out_path, dpi=200)
+    plt.close(fig)
+
+
 def main() -> None:
     FIGURES_DIR.mkdir(parents=True, exist_ok=True)
     hw_out = FIGURES_DIR / "architecture_materielle.png"
     sw_out = FIGURES_DIR / "architecture_logicielle_ia.png"
+    ds_out = FIGURES_DIR / "dataset_analysis.png"
     build_hardware_diagram(hw_out)
     build_software_diagram(sw_out)
-    print(f"Schémas générés :\n  - {hw_out}\n  - {sw_out}")
+    build_dataset_analysis_figure(ds_out)
+    print(f"Schémas générés :\n  - {hw_out}\n  - {sw_out}\n  - {ds_out}")
 
 
 if __name__ == "__main__":

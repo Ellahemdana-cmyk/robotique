@@ -365,10 +365,59 @@ def build_docx(metrics: dict) -> None:
     dt_cm = metrics["dt"]["chosen_model"]
 
     add_heading(doc, "A.4 Choix des modèles d'IA, des données et justifications", level=2)
+    add_heading(doc, "0) Sources, Liens et Analyse Exploratoire des Datasets", level=3)
+    doc.add_paragraph(
+        "• Dataset D-Fire officiel (Gaia Solutions on Demand) : https://github.com/gaiasd/DFireDataset\n"
+        "• Distribution Kaggle YOLO (utilisée pour l'entraînement) : https://www.kaggle.com/datasets/sayedgamal99/smoke-fire-detection-yolo\n"
+        "• Référence baseline YOLOv8n (fire_smoke_detection.ipynb) : https://github.com/KrishSharma1903/fire-smoke-detection\n"
+        "• Dataset Capteurs+Vision Depthinkers : https://github.com/Ellahemdana-cmyk/robotique (first version/data/robot_movement_dataset.csv)"
+    )
+    add_styled_table(
+        doc,
+        ["Split D-Fire", "Images (% total)", "Background / Sain", "Boîtes smoke (img)", "Boîtes fire (img)", "Manquants"],
+        [
+            ["Train", "14 122 (65,6 %)", "6 458 (45,7 %)", "7 794 (6 894)", "9 638 (3 828)", "0"],
+            ["Val", "3 099 (14,4 %)", "1 375 (44,4 %)", "1 756 (1 550)", "2 176 (879)", "0"],
+            ["Test", "4 306 (20,0 %)", "2 005 (46,6 %)", "2 315 (2 081)", "2 878 (1 115)", "0"],
+            ["Total", "21 527 (100 %)", "9 838 (45,7 %)", "11 865 (10 525)", "14 692 (5 822)", "0"],
+        ],
+        col_widths=[2.1, 2.9, 2.8, 3.6, 3.6, 2.0],
+    )
+    doc.add_paragraph(
+        "• Constats EDA & prétraitements D-Fire :\n"
+        "  1) 45,7 % d'images négatives difficiles (nuages, couchers de soleil, paysages) réduisant les fausses alarmes à 1,55 % sur le test.\n"
+        "  2) Déséquilibre fire vs smoke : fire n'apparaît que dans 27,1 % des images train (3 828 vs 6 894 pour smoke) avec 2,52 boîtes/image "
+        "(petits foyers multiples) -> sur-échantillonnage déterministe de +1 914 images de petits feux en Stage 1 tout en gardant les 6 458 négatifs.\n"
+        "  3) Audit qualité : 4 annotations hors-bornes (> 1.0, ex. WEB10769.jpg [1.0297]) détectées sur le test -> sanitisation/clampage [0, 1] sur train et val (test gardé intact).\n"
+        "  4) Augmentations adaptées à la physique : mosaic=1.0 (coupé sur les 20 dernières epochs), mixup=0.1, fliplr=0.5, flipud=0.0 (la fumée monte).\n"
+        "• Dataset Capteurs+Vision (robot_movement_dataset.csv) : 6 000 échantillons × 10 colonnes, 0 valeur manquante, "
+        "parfaitement équilibré (1 000 éch./classe × 6 classes), split stratifié 80/20 (4 800 train / 1 200 test) + CV 5-fold :"
+    )
+    add_styled_table(
+        doc,
+        ["Variable", "Unité", "Min", "Méd.", "Moy.", "Max", "Observation EDA"],
+        [
+            ["dist_front_cm", "cm", "4.0", "76.2", "95.4", "296.5", "Évitement actif sous 35 cm"],
+            ["dist_left_cm / right_cm", "cm", "5.8", "124.1", "132.2", "296.4", "Symétrie G/D (~132 cm)"],
+            ["mq2_smoke_pct", "%", "0.0", "33.3", "38.4", "100.0", "Q3 = 54.0 %, aligné sur seuil 54 %"],
+            ["flame_ir", "0/1", "0", "0", "0.09", "1", "9 % d'activation critique"],
+            ["temp_c", "°C", "18.0", "31.9", "34.9", "93.9", "Recul d'urgence au-delà de 55 °C"],
+            ["yolo_smoke / fire_conf", "score", "0.00", "0.26/0.14", "0.34/0.22", "1.00", "Activation >= 0.30 / 0.35"],
+            ["yolo_offset_x", "norm.", "-0.93", "+0.02", "+0.01", "+0.94", "Centré, sert au guidage approche"],
+        ],
+        col_widths=[3.4, 1.5, 1.5, 1.8, 1.8, 1.6, 5.4],
+    )
+    add_figure(
+        doc,
+        FIGURES_DIR / "dataset_analysis.png",
+        "Figure 3 — Analyse exploratoire des deux datasets : splits & déséquilibre D-Fire (21 527 images) et profil moyen capteurs+vision par classe (6 000 éch.).",
+        width_cm=16.2,
+    )
+
     add_heading(doc, "1) IA #1 — Vision par ordinateur sur Raspberry Pi : YOLOv8n (D-Fire)", level=3)
     doc.add_paragraph(
         "• Tâche & Source de données : Détection d'objets à 2 classes (smoke, fire) sur le dataset public D-Fire "
-        "(> 21 000 images ; jeu de test officiel de 4 306 images dont 2 005 scènes saines sans feu ni fumée).\n"
+        "(21 527 images ; jeu de test officiel de 4 306 images dont 2 005 scènes saines sans feu ni fumée).\n"
         "• Pourquoi YOLOv8n ? Comparé à un classificateur d'image (MobileNet/ResNet du TP2) qui ne fournit qu'un label global, "
         "YOLOv8n localise précisément les panaches par boîtes englobantes (calcul de `yolo_offset_x` pour orienter le robot) tout en "
         "restant ultra-léger (~3,2 M paramètres, exporté en `best_640.onnx` et `best_ncnn_640`) pour la Raspberry Pi.\n"
@@ -379,7 +428,7 @@ def build_docx(metrics: dict) -> None:
     add_figure(
         doc,
         FIGURES_DIR / "yolo_prototype_grid.png",
-        f"Figure 3 — Évaluation locale CPU YOLOv8n : latence moyenne {yolo_loc['mean_latency_ms']:.1f} ms ({yolo_loc['mean_fps_cpu']:.1f} FPS), 0 fausse alerte sur scène saine et coucher de soleil.",
+        f"Figure 4 — Évaluation locale CPU YOLOv8n : latence moyenne {yolo_loc['mean_latency_ms']:.1f} ms ({yolo_loc['mean_fps_cpu']:.1f} FPS), 0 fausse alerte sur scène saine et coucher de soleil.",
         width_cm=15.8,
     )
 
@@ -422,19 +471,19 @@ def build_docx(metrics: dict) -> None:
     add_figure(
         doc,
         FIGURES_DIR / "dt_model_comparison.png",
-        "Figure 4 — Étude de la profondeur optimale (max_depth=8) et benchmark comparatif face au MLP, Random Forest et KNN.",
+        "Figure 5 — Étude de la profondeur optimale (max_depth=8) et benchmark comparatif face au MLP, Random Forest et KNN.",
         width_cm=16.0,
     )
     add_figure(
         doc,
         FIGURES_DIR / "dt_feature_importance.png",
-        "Figure 5 — Contribution des 9 variables : synergie entre capteurs embarqués (MQ-2, HC-SR04, DHT22) et vision YOLOv8n.",
+        "Figure 6 — Contribution des 9 variables : synergie entre capteurs embarqués (MQ-2, HC-SR04, DHT22) et vision YOLOv8n.",
         width_cm=14.5,
     )
     add_figure(
         doc,
         FIGURES_DIR / "dt_confusion_matrix.png",
-        "Figure 6 — Matrice de confusion de l'Arbre de Décision sur le jeu de test stratifié (n = 1 200).",
+        "Figure 7 — Matrice de confusion de l'Arbre de Décision sur le jeu de test stratifié (n = 1 200).",
         width_cm=12.5,
     )
 
@@ -481,19 +530,19 @@ def build_docx(metrics: dict) -> None:
     add_figure(
         doc,
         FIGURES_DIR / "sim_scenario1_patrol.png",
-        "Figure 7 — Scénario 1 : Patrouille autonome & évitement d'obstacles par 3× HC-SR04 (0 fausse alerte).",
+        "Figure 8 — Scénario 1 : Patrouille autonome & évitement d'obstacles par 3× HC-SR04 (0 fausse alerte).",
         width_cm=15.8,
     )
     add_figure(
         doc,
         FIGURES_DIR / "sim_scenario2_smoke_alert.png",
-        "Figure 8 — Scénario 2 : Diffusion de fumée (MQ-2 >= 54 %) + confirmation YOLOv8n (10/10) -> STOP_ALERT.",
+        "Figure 9 — Scénario 2 : Diffusion de fumée (MQ-2 >= 54 %) + confirmation YOLOv8n (10/10) -> STOP_ALERT.",
         width_cm=15.8,
     )
     add_figure(
         doc,
         FIGURES_DIR / "sim_scenario3_fire_retreat.png",
-        "Figure 9 — Scénario 3 : Feu critique (Flamme IR + T > 55 °C + YOLOv8n fire) -> RETREAT_SAFE & alarme active.",
+        "Figure 10 — Scénario 3 : Feu critique (Flamme IR + T > 55 °C + YOLOv8n fire) -> RETREAT_SAFE & alarme active.",
         width_cm=15.8,
     )
 
@@ -523,9 +572,9 @@ def build_docx(metrics: dict) -> None:
     add_heading(doc, "Section C — Organisation du travail & Communication (4 pts)", level=1)
     add_heading(doc, "C.9 Dépôt Git structuré & Matrice RACI", level=2)
     doc.add_paragraph(
-        "Le projet est versionné sous Git (`main`) avec une arborescence modulaire (`ai_vision/`, `ai_movement/`, "
-        "`simulation/`, `hardware/`, `data/`, `docs/`) et des commits atomiques par pôle fonctionnel. Chaque membre "
-        "dispose d'un périmètre propre tout en participant à la revue croisée avant intégration."
+        "Le projet est versionné sous GitHub (https://github.com/Ellahemdana-cmyk/robotique , dossier first version/ sur main) "
+        "avec une arborescence modulaire (ai_vision/, ai_movement/, simulation/, hardware/, data/, docs/) et des commits atomiques "
+        "par pôle fonctionnel. Chaque membre dispose d'un périmètre propre tout en participant à la revue croisée avant intégration."
     )
     add_styled_table(
         doc,
@@ -638,12 +687,46 @@ def convert_or_build_pdf(metrics: dict) -> None:
             ]))
 
     story.append(PageBreak())
+    story.append(Paragraph("A.4.1 Sources, Liens &amp; Analyse Exploratoire des Datasets", st_h1))
+    story.append(Paragraph(
+        "<b>• D-Fire officiel (Gaia) :</b> <a href=\"https://github.com/gaiasd/DFireDataset\" color=\"#0284C7\"><u>https://github.com/gaiasd/DFireDataset</u></a><br/>"
+        "<b>• Distribution Kaggle YOLO :</b> <a href=\"https://www.kaggle.com/datasets/sayedgamal99/smoke-fire-detection-yolo\" color=\"#0284C7\"><u>https://www.kaggle.com/datasets/sayedgamal99/smoke-fire-detection-yolo</u></a><br/>"
+        "<b>• Référence baseline YOLOv8n :</b> <a href=\"https://github.com/KrishSharma1903/fire-smoke-detection\" color=\"#0284C7\"><u>https://github.com/KrishSharma1903/fire-smoke-detection</u></a><br/>"
+        "<b>• Dataset Capteurs+Vision (projet) :</b> <a href=\"https://github.com/Ellahemdana-cmyk/robotique\" color=\"#0284C7\"><u>https://github.com/Ellahemdana-cmyk/robotique</u></a> (<i>first version/data/robot_movement_dataset.csv</i>)",
+        st_body,
+    ))
+    story.append(rl_table(
+        [
+            ["Split D-Fire", "Images (% total)", "Background / Sain", "Boîtes smoke (img)", "Boîtes fire (img)", "Manquants"],
+            ["Train", "14 122 (65,6 %)", "6 458 (45,7 %)", "7 794 (6 894)", "9 638 (3 828)", "0"],
+            ["Val", "3 099 (14,4 %)", "1 375 (44,4 %)", "1 756 (1 550)", "2 176 (879)", "0"],
+            ["Test", "4 306 (20,0 %)", "2 005 (46,6 %)", "2 315 (2 081)", "2 878 (1 115)", "0"],
+            ["Total", "21 527 (100 %)", "9 838 (45,7 %)", "11 865 (10 525)", "14 692 (5 822)", "0"],
+        ],
+        [2.0, 2.9, 2.9, 3.7, 3.7, 2.2],
+    ))
+    story.append(Spacer(1, 0.25 * cm))
+    story.append(Paragraph(
+        "<b>Constats EDA &amp; Prétraitements :</b> (1) <b>45,7 %</b> d'images négatives difficiles (nuages, soleil, décors) limitant les fausses alarmes à 1,55 % ; "
+        "(2) <b>Déséquilibre fire/smoke</b> en train (27,1 % d'images feu, 2,52 boîtes/img) corrigé par <b>+1 914 images</b> de petits feux sur-échantillonnées en Stage 1 ; "
+        "(3) <b>Sanitisation [0, 1]</b> appliquée sur train/val après détection de 4 labels hors-bornes sur test (ex. WEB10769.jpg [1.0297], test gardé intact) et <i>flipud=0.0</i>.<br/>"
+        "<b>Dataset Capteurs+Vision (6 000 éch. × 10 col., 0 NaN) :</b> parfaitement équilibré (<b>1 000/classe</b> × 6 actions, split stratifié 80/20 + CV 5-fold), "
+        "avec MQ-2 de 0 à 100 % (Q3 = 54,0 %, aligné sur le seuil 54 %), Temp 18,0–93,9 °C, Flamme IR à 9 % et HC-SR04 sur 4–296 cm.",
+        st_body,
+    ))
+    story.append(Spacer(1, 0.2 * cm))
+    story.append(KeepTogether([
+        RLImage(str(FIGURES_DIR / "dataset_analysis.png"), width=16.8 * cm, height=5.8 * cm, kind="proportional"),
+        Paragraph("Figure 3 — Analyse exploratoire des datasets D-Fire (21 527 images) et Capteurs+Vision (6 000 éch.).", st_cap),
+    ]))
+
+    story.append(PageBreak())
     dfire_win = metrics["dfire"]["test_box"]["winner"]
     dfire_img = next(r for r in metrics["dfire"]["test_image_comparison"] if r["model"] == "Stage 1" and r["profile"] == "baseline_tuned_0.30_0.35")
     yolo_loc = metrics["yolo_local"]
     dt_cm = metrics["dt"]["chosen_model"]
 
-    story.append(Paragraph("A.4 & B.8 Prototypes IA & Justifications Chiffrées", st_h1))
+    story.append(Paragraph("A.4 &amp; B.8 Prototypes IA &amp; Justifications Chiffrées", st_h1))
     story.append(Paragraph(
         f"<b>IA #1 — YOLOv8n (Raspberry Pi, D-Fire) :</b> mAP@50 = {dfire_win['all_mAP50']*100:.2f} %, "
         f"Recall danger (0.30/0.35) = {dfire_img['hazard_recall']*100:.2f} %, Fausses alarmes = {dfire_img['false_alarms']*100:.2f} %. "
@@ -652,7 +735,7 @@ def convert_or_build_pdf(metrics: dict) -> None:
     ))
     story.append(KeepTogether([
         RLImage(str(FIGURES_DIR / "yolo_prototype_grid.png"), width=16.0 * cm, height=10.3 * cm, kind="proportional"),
-        Paragraph("Figure 3 — Détection YOLOv8n sur scènes test (Feu+Fumée, Fumée seule, Saine, Coucher de soleil).", st_cap),
+        Paragraph("Figure 4 — Détection YOLOv8n sur scènes test (Feu+Fumée, Fumée seule, Saine, Coucher de soleil).", st_cap),
     ]))
 
     story.append(Paragraph(
@@ -672,11 +755,11 @@ def convert_or_build_pdf(metrics: dict) -> None:
     story.append(Spacer(1, 0.25 * cm))
     story.append(KeepTogether([
         RLImage(str(FIGURES_DIR / "dt_model_comparison.png"), width=16.0 * cm, height=6.9 * cm, kind="proportional"),
-        Paragraph("Figure 4 — Étude de profondeur et benchmark comparatif (Arbre vs MLP, Random Forest, KNN).", st_cap),
+        Paragraph("Figure 5 — Étude de profondeur et benchmark comparatif (Arbre vs MLP, Random Forest, KNN).", st_cap),
     ]))
 
     story.append(PageBreak())
-    story.append(Paragraph("B.6 & B.7 Simulation Pygame 2D + Wokwi (3 Scénarios Validés)", st_h1))
+    story.append(Paragraph("B.6 &amp; B.7 Simulation Pygame 2D + Wokwi (3 Scénarios Validés)", st_h1))
     story.append(Paragraph(
         "<b>Justification :</b> Pygame 2D permet de faire tourner en boucle fermée les vrais modèles YOLOv8n et Arbre de Décision "
         "avec diffusion 2D de fumée et 3× HC-SR04 ; Wokwi valide en parallèle le câblage Arduino, les tensions et les trames JSON 115200 bauds.",
@@ -692,8 +775,8 @@ def convert_or_build_pdf(metrics: dict) -> None:
     ))
     story.append(Spacer(1, 0.2 * cm))
     for fn, cap in [
-        ("sim_scenario2_smoke_alert.png", "Figure 5 — Scénario 2 : Fumée détectée (MQ-2 >= 54 %) + YOLOv8n (10/10) -> STOP_ALERT."),
-        ("sim_scenario3_fire_retreat.png", "Figure 6 — Scénario 3 : Feu critique (Flamme IR + YOLOv8n Fire) -> RETREAT_SAFE."),
+        ("sim_scenario2_smoke_alert.png", "Figure 6 — Scénario 2 : Fumée détectée (MQ-2 >= 54 %) + YOLOv8n (10/10) -> STOP_ALERT."),
+        ("sim_scenario3_fire_retreat.png", "Figure 7 — Scénario 3 : Feu critique (Flamme IR + YOLOv8n Fire) -> RETREAT_SAFE."),
     ]:
         story.append(KeepTogether([
             RLImage(str(FIGURES_DIR / fn), width=14.6 * cm, height=8.0 * cm, kind="proportional"),
@@ -701,9 +784,9 @@ def convert_or_build_pdf(metrics: dict) -> None:
         ]))
 
     story.append(KeepTogether([
-        Paragraph("C.9 & C.10 Organisation Git, Équipe & Soutenance", st_h1),
+        Paragraph("C.9 &amp; C.10 Organisation Git, Équipe &amp; Soutenance", st_h1),
         Paragraph(
-            "Le dépôt Git est structuré par pôles (<i>ai_vision/</i>, <i>ai_movement/</i>, <i>simulation/</i>, <i>hardware/</i>, <i>docs/</i>). "
+            "Le dépôt GitHub officiel (<a href=\"https://github.com/Ellahemdana-cmyk/robotique\" color=\"#0284C7\"><u>https://github.com/Ellahemdana-cmyk/robotique</u></a>, dossier <i>first version/</i>) est structuré par pôles (<i>ai_vision/</i>, <i>ai_movement/</i>, <i>simulation/</i>, <i>hardware/</i>, <i>docs/</i>). "
             "Chaque membre dispose du guide <i>docs/GUIDE_SOUTENANCE_EQUIPE.md</i> afin de pouvoir expliquer n'importe quelle brique lors du suivi.",
             st_body,
         ),
@@ -714,7 +797,7 @@ def convert_or_build_pdf(metrics: dict) -> None:
 
 
 def build_pptx(metrics: dict) -> None:
-    """Construit la présentation 16:9 de 11 slides mappée à la grille de suivi."""
+    """Construit la présentation 16:9 de 12 slides mappée à la grille de suivi."""
     prs = Presentation()
     prs.slide_width = PptxInches(13.333)
     prs.slide_height = PptxInches(7.5)
@@ -887,7 +970,24 @@ def build_pptx(metrics: dict) -> None:
         "SafetyOverride : garantit RETREAT_SAFE en urgence.",
     ], accent=C_ORANGE)
 
-    # Slide 6 : IA #1 YOLOv8n
+    # Slide 6 : Analyse & Sources des Datasets
+    s6_ds = prs.slides.add_slide(blank_layout)
+    add_header(s6_ds, "Analyse & Sources des Datasets (D-Fire & Capteurs)", "Critère A.4")
+    s6_ds.shapes.add_picture(str(FIGURES_DIR / "dataset_analysis.png"), PptxInches(1.26), PptxInches(1.02), width=PptxInches(10.8))
+    add_card(s6_ds, 0.45, 4.78, 6.05, 2.26, "Sources & Liens Officiels", [
+        "D-Fire (Gaia) : github.com/gaiasd/DFireDataset",
+        "Kaggle YOLO : kaggle.com/datasets/sayedgamal99/smoke-fire-detection-yolo",
+        "Baseline : github.com/KrishSharma1903/fire-smoke-detection",
+        "Capteurs CSV : github.com/Ellahemdana-cmyk/robotique (first version/)",
+    ], accent=C_BLUE)
+    add_card(s6_ds, 6.75, 4.78, 6.13, 2.26, "Constats EDA & Prétraitements", [
+        "D-Fire : 21 527 img (14 122 / 3 099 / 4 306), 45,7 % background, 0 manquant.",
+        "Fire sous-représenté (27,1 % train) -> +1 914 petits feux (Stage 1).",
+        "Sanitisation boîtes [0, 1] sur train/val (test intact) + flipud=0.0.",
+        "Capteurs : 6 000 éch. (1 000/classe), 0 NaN, MQ-2 Q3=54 %, split 80/20.",
+    ], accent=C_GREEN)
+
+    # Slide 7 : IA #1 YOLOv8n
     dfire_win = metrics["dfire"]["test_box"]["winner"]
     dfire_img = next(r for r in metrics["dfire"]["test_image_comparison"] if r["model"] == "Stage 1" and r["profile"] == "baseline_tuned_0.30_0.35")
     yolo_loc = metrics["yolo_local"]
@@ -960,19 +1060,19 @@ def build_pptx(metrics: dict) -> None:
         "et [Cam Tel (L)] pour analyser en direct la caméra du téléphone (DroidCam / IP Webcam) avec YOLOv8n + Arbre de Décision."
     ], accent=C_BLUE)
 
-    # Slide 10 : Organisation Git & Équipe
+    # Slide 11 : Organisation Git & Équipe
     s10 = prs.slides.add_slide(blank_layout)
     add_header(s10, "Organisation Git & Répartition Depthinkers", "Critère C.9")
     add_card(s10, 0.5, 1.3, 6.2, 5.5, "Répartition des 6 membres (G2 - 4IA4)", [
         f"{m} ({p}) : {r}" for m, p, r in TEAM_MEMBERS
     ], accent=C_BLUE)
     add_card(s10, 6.95, 1.3, 5.85, 5.5, "Structure du dépôt Git & Qualité", [
+        "GitHub : github.com/Ellahemdana-cmyk/robotique (first version/)",
         "ai_vision/ : notebooks D-Fire, poids (.pt, .onnx, ncnn) + noeud RPi.",
         "ai_movement/ : générateur 6 000 éch., benchmark, Arbre + C.",
         "simulation/ : simulateur Pygame 2D (Photo + Cam Tel) + Wokwi.",
         "hardware/ : BOM chiffrée + câblage ESP8266/Arduino.",
-        "docs/ : cahier des charges, justifications & guide soutenance.",
-        "Commits atomiques par pôle (chore, feat, docs) sur main.",
+        "docs/ : cahier des charges, justifications, EDA & guide soutenance.",
     ], accent=C_GREEN)
 
     # Slide 11 : Feuille de route & Conclusion

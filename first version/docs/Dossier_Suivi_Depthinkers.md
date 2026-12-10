@@ -54,12 +54,51 @@ Dans les locaux techniques, ateliers, laboratoires et petits entrepôts sans pr�
    - **3× HC-SR04 (Avant, Gauche -42°, Droite +42°)** : mesure fiable et économique (`2–300 cm`) pour l'évitement d'obstacles.
 4. **Pourquoi deux alimentations séparées ?** Éviter que les appels de courant des moteurs DC via le driver **L298N** ne provoquent une chute de tension faisant redémarrer la Raspberry Pi (avec masse `GND` commune).
 
-- **Schéma bloc matériel :** [architecture_materielle.png](file:///F:/ESPRIT/cycle%202/robotique/depthinkers-smoke-robot/docs/figures/architecture_materielle.png)
-- **Schéma bloc logiciel & double IA :** [architecture_logicielle_ia.png](file:///F:/ESPRIT/cycle%202/robotique/depthinkers-smoke-robot/docs/figures/architecture_logicielle_ia.png)
+- **Schéma bloc matériel :** [figures/architecture_materielle.png](figures/architecture_materielle.png)
+- **Schéma bloc logiciel & double IA :** [figures/architecture_logicielle_ia.png](figures/architecture_logicielle_ia.png)
 
 ---
 
 ### A.4 Choix des modèles d'IA, des données et métriques de réussite (Critère #4)
+
+#### Sources, Liens et Analyse Exploratoire des Datasets
+
+- **Dataset D-Fire officiel (Gaia Solutions on Demand) :** [https://github.com/gaiasd/DFireDataset](https://github.com/gaiasd/DFireDataset)
+- **Distribution Kaggle au format YOLO (utilisée pour l'entraînement) :** [https://www.kaggle.com/datasets/sayedgamal99/smoke-fire-detection-yolo](https://www.kaggle.com/datasets/sayedgamal99/smoke-fire-detection-yolo)
+- **Référence baseline YOLOv8n (`fire_smoke_detection.ipynb`) :** [https://github.com/KrishSharma1903/fire-smoke-detection](https://github.com/KrishSharma1903/fire-smoke-detection)
+- **Dataset Capteurs+Vision Depthinkers (généré par `ai_movement/generate_dataset.py`) :** [https://github.com/Ellahemdana-cmyk/robotique](https://github.com/Ellahemdana-cmyk/robotique) (`first version/data/robot_movement_dataset.csv`)
+
+**1) Analyse exploratoire (EDA) du dataset D-Fire (21 527 images, 2 classes : `smoke`, `fire`) :**
+
+| Split | Images (% total) | Background / Sain | Boîtes `smoke` (images) | Boîtes `fire` (images) | Labels manquants |
+|---|---:|---:|---:|---:|---:|
+| **Train** | `14 122` (`65,6 %`) | `6 458` (`45,7 %`) | `7 794` (`6 894` img) | `9 638` (`3 828` img) | `0` |
+| **Val** | `3 099` (`14,4 %`) | `1 375` (`44,4 %`) | `1 756` (`1 550` img) | `2 176` (`879` img) | `0` |
+| **Test** | `4 306` (`20,0 %`) | `2 005` (`46,6 %`) | `2 315` (`2 081` img) | `2 878` (`1 115` img) | `0` |
+| **Total** | **`21 527`** (`100 %`) | **`9 838`** (`45,7 %`) | **`11 865`** (`10 525` img) | **`14 692`** (`5 822` img) | **`0`** |
+
+- **Forte présence de négatifs difficiles (*hard negatives*) :** `45,7 %` des images ne contiennent ni feu ni fumée (nuages, couchers de soleil, paysages urbains/forestiers), ce qui entraîne le modèle à résister aux fausses alertes (`1,55 %` sur le test).
+- **Déséquilibre `fire` vs `smoke` :** en entraînement, la classe `fire` n'apparaît que dans `27,1 %` des images (`3 828`) contre `48,8 %` pour `smoke` (`6 894`), avec en moyenne `2,52` boîtes par image feu (`9 638 / 3 828`) contre `1,13` pour la fumée (nombreux petits foyers) → **sur-échantillonnage déterministe des petits feux** (`+1 914` images en `train_balanced` Stage 1 : 50 % des images feu triées par plus petite aire de boîte) tout en gardant les `6 458` négatifs.
+- **Audit d'intégrité & sanitisation :** `4` annotations hors-bornes (`> 1.0`, ex. `WEB10769.jpg [1.0297]`, `WEB10775.jpg [1.0156]`) ont été identifiées sur le jeu de test → **clampage `[0, 1]`** appliqué sur `train` et `val`, en conservant `test` intact pour une évaluation sans biais.
+- **Augmentations cohérentes avec la physique :** `mosaic=1.0` (coupé sur les 20 dernières epochs), `mixup=0.1`, `fliplr=0.5`, et **`flipud=0.0`** (la fumée s'élève physiquement vers le haut).
+
+**2) Analyse exploratoire du dataset Capteurs+Vision (`robot_movement_dataset.csv` — 6 000 éch., 0 valeur manquante) :**
+
+Jeu tabulaire de **6 000 échantillons × 10 colonnes** (`9` variables capteurs/vision + cible `action`), parfaitement équilibré (**1 000 échantillons par classe** sur 6 classes = `16,7 %` chacune), évalué en split stratifié **80 % train (`4 800`) / 20 % test (`1 200`)** + validation croisée 5-fold :
+
+| Variable | Type / Unité | Min | Médiane | Moyenne | Max | Rôle physique / EDA |
+|---|---|---:|---:|---:|---:|---|
+| `dist_front_cm` | Ultrasons avant (cm) | `4.0` | `76.2` | `95.4` | `296.5` | Déclenche évitement `< 35 cm` |
+| `dist_left_cm` | Ultrasons gauche (cm) | `5.8` | `124.7` | `132.6` | `296.2` | Choix directionnel d'évitement |
+| `dist_right_cm` | Ultrasons droite (cm) | `5.9` | `123.5` | `131.8` | `296.4` | Choix directionnel d'évitement |
+| `mq2_smoke_pct` | Gaz / fumée (%) | `0.0` | `33.3` | `38.4` | `100.0` | Q3 = `54.0 %`, aligné sur le seuil calibré `54 %` |
+| `flame_ir` | Flamme IR (`0/1`) | `0` | `0` | `0.09` | `1` | `9 %` d'activation critique (recul/alerte) |
+| `temp_c` | Température DHT22 (°C) | `18.0` | `31.9` | `34.9` | `93.9` | Recul d'urgence au-delà de `55 °C` |
+| `yolo_smoke_conf` | Confiance YOLO `smoke` | `0.00` | `0.26` | `0.34` | `0.99` | Active approche/alerte (`>= 0.30`) |
+| `yolo_fire_conf` | Confiance YOLO `fire` | `0.00` | `0.14` | `0.22` | `1.00` | Active alerte/recul (`>= 0.35`) |
+| `yolo_offset_x` | Position horizontale | `-0.93` | `+0.02` | `+0.01` | `+0.94` | Oriente le robot vers le panache |
+
+- **Analyse graphique complète :** [figures/dataset_analysis.png](figures/dataset_analysis.png)
 
 #### IA #1 — Vision par ordinateur sur Raspberry Pi : YOLOv8n (`D-Fire`)
 
@@ -123,6 +162,8 @@ Trois scénarios pré-configurés sont jouables en direct (boutons cliquables `S
 
 ### C.9 Dépôt Git structuré & Répartition des tâches (Critère #9)
 
+**Dépôt GitHub officiel :** [https://github.com/Ellahemdana-cmyk/robotique](https://github.com/Ellahemdana-cmyk/robotique) (dossier `first version/`)
+
 | Membre (Groupe Depthinkers — G2-4IA4) | Pôle | Livrables & traces Git |
 |---|---|---|
 | **Khaoula Riahi** | Cheffe de projet & Intégration | Cahier des charges, matrice exigences, coordination suivi |
@@ -134,4 +175,4 @@ Trois scénarios pré-configurés sont jouables en direct (boutons cliquables `S
 
 ### C.10 Préparation soutenance & explication croisée (Critère #10)
 
-Chaque membre du groupe dispose du guide [GUIDE_SOUTENANCE_EQUIPE.md](file:///F:/ESPRIT/cycle%202/robotique/depthinkers-smoke-robot/docs/GUIDE_SOUTENANCE_EQUIPE.md) résumant les 5 briques du projet en 30 secondes et les 12 questions probables du jury, garantissant qu'un membre tiré au sort puisse expliquer n'importe quelle composante.
+Chaque membre du groupe dispose du guide [GUIDE_SOUTENANCE_EQUIPE.md](GUIDE_SOUTENANCE_EQUIPE.md) résumant les 5 briques du projet en 30 secondes et les 12 questions probables du jury, garantissant qu'un membre tiré au sort puisse expliquer n'importe quelle composante.
