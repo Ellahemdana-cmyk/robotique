@@ -38,6 +38,8 @@ depthinkers-smoke-robot/first version/
 │   ├── figures/               # Schémas d'architecture, courbes IA, captures des 3 scénarios
 │   ├── generate_diagrams.py
 │   ├── build_deliverables.py  # Génère DOCX, PDF et PPTX
+│   ├── build_cahier_des_charges_v1.py # Génère le Cahier des Charges V1 PDF
+│   ├── Cahier_des_Charges_V1_Depthinkers.pdf
 │   ├── Dossier_Suivi_Depthinkers.md / .docx / .pdf
 │   ├── Presentation_Suivi_Depthinkers.pptx
 │   └── GUIDE_SOUTENANCE_EQUIPE.md
@@ -98,6 +100,7 @@ Pour exécuter et capturer automatiquement les 3 scénarios en mode sans fenêtr
 .\.venv\Scripts\python.exe ai_movement\train_decision_tree.py
 .\.venv\Scripts\python.exe docs\generate_diagrams.py
 .\.venv\Scripts\python.exe docs\build_deliverables.py
+.\.venv\Scripts\python.exe docs\build_cahier_des_charges_v1.py
 ```
 
 ### 3. Tester le noeud Raspberry Pi sans matériel physique
